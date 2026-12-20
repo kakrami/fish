@@ -15,7 +15,7 @@ button svg, .search-wrap svg{width:20px;height:20px;fill:none;stroke:currentColo
 #manager *{scrollbar-width:none}
 #manager ::-webkit-scrollbar{display:none;width:0;height:0}
 main{height:100vh;height:100dvh;width:100%;position:relative;overflow:hidden;height:calc(100dvh - env(safe-area-inset-bottom));width:calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right));margin-left:env(safe-area-inset-left)}
-#screen{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+#screen,#swimmer{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 #hits{position:absolute;left:0;top:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;scroll-snap-type:x mandatory;touch-action:pan-x;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 #hits::-webkit-scrollbar{display:none}
 #fish-strip{position:relative;min-width:100%;height:100%;touch-action:pan-x}
@@ -163,7 +163,7 @@ main{height:100vh;height:100dvh;width:100%;position:relative;overflow:hidden;hei
 @media(max-width:355px){#fish-group{width:46px;padding:0;gap:0}#fish-group span{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0ms!important;animation-duration:0ms!important}}
 </style></head><body><main id="app" aria-label="Aquarium fish guide">
-<canvas id="screen" aria-hidden="true"></canvas><div id="hero-gesture" aria-hidden="true"></div>
+<canvas id="screen" aria-hidden="true"></canvas><canvas id="swimmer" aria-hidden="true" hidden></canvas><div id="hero-gesture" aria-hidden="true"></div>
 <div id="hits" role="group" aria-label="Fish species"><div id="fish-strip"></div></div><div id="profile" class="sr-only" role="status" aria-live="polite"></div>
 <div id="pages" role="group" aria-label="Browse fish" hidden><button type="button" class="tray-arrow" id="tray-prev" aria-label="Previous fish" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><div id="rail-track" role="slider" tabindex="0" aria-label="Browse fish columns" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><div id="rail-thumb"></div></div><button type="button" class="tray-arrow" id="tray-next" aria-label="More fish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></div>
 <div id="empty" hidden><button id="empty-add" type="button">Add fish</button></div>
@@ -327,6 +327,29 @@ function drawFish(c,img,data,i,r,alpha=1,angle=0,shadow=false){
  const source=img[data[i].photo]||img.sprite||img;
  c.drawImage(source,crop[0],crop[1],crop[2],crop[3],d.x,d.y,d.w,d.h);c.restore()
 }
+// A side-on sprite can bend its tail and subtly turn in depth without distorting its head.
+function swim(c,l,img,data,i,t){
+ const f=data[i],crop=f.crop,focus=l.heroFish,base=contain(focus,crop);
+ const pulse=Math.sin(t*2.1),travel=Math.sin(t*.62),depth=Math.sin(t*.91);
+ const k=.90+.027*depth;
+ const w=base.w*k,h=base.h*k;
+ const x=base.x+(base.w-w)/2+travel*(base.w-w)*.29;
+ const y=base.y+(base.h-h)/2+Math.sin(t*1.12)*(base.h-h)*.30;
+ const source=img[f.photo]||img.sprite||img;
+ c.save();c.beginPath();c.rect(0,0,l.wide?l.sheetX:l.w,l.wide?l.h:l.titleY);c.clip();
+ c.translate(x+w/2,y+h/2);c.rotate(-.025+.026*Math.sin(t*1.12));c.translate(-w/2,-h/2);
+ // Compress the tail horizontally to suggest a side-to-side beat. The head stays rigid.
+ // All catalog sprites face right, so deformation decreases toward the right.
+ const n=36,amplitude=.095*(.5+.5*Math.sin(t*8.4));
+ function bend(u){const a=Math.pow(1-u,2.5);return [w*(u+amplitude*a),h*.028*a*Math.sin(t*8.4-u*5)]}
+ for(let j=0;j<n;j++){
+  const u=j/n,v=(j+1)/n,[a,ay]=bend(u),[b,by]=bend(v);
+  // Small overlap avoids transparent gaps between antialiased strips.
+  const overlap=Math.min(.35,w/n*.1);
+  c.drawImage(source,crop[0]+crop[2]*u,crop[1],crop[2]/n,crop[3],a,(ay+by)/2,b-a+overlap,h)
+ }
+ c.restore()
+}
 function interp(a,b,t){return {x:mix(a.x,b.x,t),y:mix(a.y,b.y,t),w:mix(a.w,b.w,t),h:mix(a.h,b.h,t)}}
 function shifted(tile,offset){
  return {...tile,x:tile.x-offset,fish:{...tile.fish,x:tile.fish.x-offset}};
@@ -376,7 +399,7 @@ function draw(c,l,img,data,state){
    copy(c,l,data,to,clamp((q-.48)*2.1,0,1),(1-q)*13)
   }
  }else{
-  drawFish(c,img,data,to,focus,1,-.035,true);copy(c,l,data,to,1,0)
+  if(!state.live)drawFish(c,img,data,to,focus,1,-.035,true);copy(c,l,data,to,1,0)
  }
  drawTray(c,l,img,data,state)
 }
@@ -404,7 +427,7 @@ function empty(c,w,h,scene){
  const l={w,h,heroW:w,heroH:h,heroFish:{x:0,y:0,w,h}};
  backdrop(c,l,0,0,1,scene,[{accent:'#6bafc0'}])
 }
-root.LensRenderer={layout,draw,drawTray,empty,contain,palette};
+root.LensRenderer={layout,draw,drawTray,empty,contain,palette,swim};
 })(typeof globalThis!=='undefined'?globalThis:this);
 </script><script>(function(){
 'use strict';
@@ -434,12 +457,35 @@ function state(){return {current,from,to,p,dir,copyP,pressed,scene,offset,draggi
 function paintTray(){
  if(ready&&l&&data.length)R.drawTray(c,l,art,data,state())
 }
+const swimmer=document.getElementById('swimmer'),swimContext=swimmer.getContext('2d');
+let swimFrame=0,swimEpoch=0,lastSwim=-Infinity;
+function canSwim(){return ready&&l&&data.length&&!isOpen&&!document.hidden&&!reduce.matches&&from===to&&p===1&&!!swimContext}
+function stopSwim(){cancelAnimationFrame(swimFrame);swimFrame=0;swimmer.hidden=true}
+function swimTick(now){
+ swimFrame=0;
+ if(!canSwim()){stopSwim();return}
+ if(now-lastSwim>=1000/30-1){
+  if(!swimEpoch)swimEpoch=now;
+  lastSwim=now;
+  const ratio=swimmer.width/(canvas.width/dpr);
+  swimContext.setTransform(1,0,0,1,0,0);swimContext.clearRect(0,0,swimmer.width,swimmer.height);
+  swimContext.setTransform(ratio*scale,0,0,ratio*scale,dx*ratio,dy*ratio);
+  R.swim(swimContext,l,art,data,current,(now-swimEpoch)/1000);
+ }
+ swimFrame=requestAnimationFrame(swimTick)
+}
 function paint(){
  if(!ready)return;
+ const live=canSwim();
+ if(!live)stopSwim();
  c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle='#071e2d';c.fillRect(0,0,canvas.width/dpr,canvas.height/dpr);
  c.setTransform(dpr*scale,0,0,dpr*scale,dx*dpr,dy*dpr);
  if(!data.length){R.empty(c,canvas.width/dpr,canvas.height/dpr,scene);return}
- if(l)R.draw(c,l,art,data,state());
+ if(l)R.draw(c,l,art,data,{...state(),live});
+ if(live){
+  swimmer.hidden=false;
+  cancelAnimationFrame(swimFrame);swimFrame=0;lastSwim=-Infinity;swimTick(performance.now())
+ }
 }
 function rebuildButtons(){
  strip.replaceChildren();
@@ -550,7 +596,7 @@ function resize(ensure=false){
  if(!ready)return;
  if(gesture)resetGesture();if(scrub)stopScrub();
  const oldColumn=l?.tray.stride?offset/l.tray.stride:0;
- const w=Math.max(1,Math.floor(app.clientWidth)),h=Math.max(1,Math.floor(locked?.height||app.clientHeight));dpr=Math.min(3,window.devicePixelRatio||1);canvas.width=Math.ceil(w*dpr);canvas.height=Math.ceil(h*dpr);scale=1;dx=dy=0;
+ const w=Math.max(1,Math.floor(app.clientWidth)),h=Math.max(1,Math.floor(locked?.height||app.clientHeight));dpr=Math.min(3,window.devicePixelRatio||1);canvas.width=Math.ceil(w*dpr);canvas.height=Math.ceil(h*dpr);swimmer.width=Math.ceil(w*Math.min(2,dpr));swimmer.height=Math.ceil(h*Math.min(2,dpr));lastSwim=-Infinity;scale=1;dx=dy=0;
  if(!data.length){l=null;offset=0;hero.hidden=true;pages.hidden=true;hits.hidden=true;paint();return}
  hero.hidden=false;hits.hidden=false;
  try{l=R.layout(c,w,h,data)}catch(e){const dims=w/h>1.2?[844,390]:[320,568];l=R.layout(c,...dims,data);scale=Math.min(w/l.w,h/l.h);dx=(w-l.w*scale)/2;dy=(h-l.h*scale)/2}
@@ -1128,7 +1174,7 @@ window.addEventListener('popstate',()=>{
 function openManager(){
  if(!ready||isOpen)return;
  if(gesture){resetGesture();paint()}if(scrub)stopScrub();
- isOpen=true;clearTimeout(managerTimer);fixScene();sizeMenu();
+ isOpen=true;clearTimeout(managerTimer);fixScene();sizeMenu();paint();
  choosing=false;groupView.hidden=true;catalogView.hidden=false;category.setAttribute('aria-expanded','false');
  catalogView.classList.remove('returning');
  manager.hidden=false;manager.inert=false;scrim.hidden=false;
@@ -1143,7 +1189,7 @@ function openManager(){
 function closeManager(){
  if(!isOpen)return;
  if(!choosing){suspendedScroll=results.scrollTop;savePosition()}
- isOpen=false;updateUndo();lastPoint=null;
+ isOpen=false;updateUndo();lastPoint=null;paint();
  gear.setAttribute('aria-expanded','false');gear.setAttribute('aria-label','Manage fish');
  gear.classList.remove('open');manager.classList.remove('open');scrim.classList.remove('open');search.blur();
  const panel=get('fish-panel');
@@ -1266,12 +1312,13 @@ function schedule(){
  })
 }
 window.addEventListener('resize',schedule,{passive:true});if(typeof ResizeObserver!=='undefined')new ResizeObserver(schedule).observe(app);
-reduce.addEventListener?.('change',()=>{if(reduce.matches){resetGesture();paint()}});
+reduce.addEventListener?.('change',()=>{if(reduce.matches)resetGesture();paint()});
+document.addEventListener('visibilitychange',()=>paint());
 function image(id){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=rej;im.src=document.getElementById(id).textContent.trim()})}
 (async()=>{try{
  const keys=[...new Set(catalog.map(x=>x.photo))],assets=Promise.all([Promise.all(keys.map(async key=>[key,await image('art-'+key)])),image('scene-data').catch(()=>null)]);
- if(document.fonts)await Promise.all([document.fonts.load('400 14px Lens'),document.fonts.load('700 14px Lens'),document.fonts.load('700 35px LensTitle')]);
- const [entries,bg]=await assets;art=Object.fromEntries(entries);scene=bg;ready=true;gear.disabled=false;rebuildButtons();describe(current);resize(true);
+ const fontReady=document.fonts?Promise.allSettled([document.fonts.load('400 14px Lens'),document.fonts.load('700 14px Lens'),document.fonts.load('700 35px LensTitle')]):Promise.resolve();
+ const [[entries,bg]]=await Promise.all([assets,fontReady]);art=Object.fromEntries(entries);scene=bg;ready=true;gear.disabled=false;rebuildButtons();describe(current);resize(true);
 }catch(err){console.error(err);canvas.hidden=true;hits.hidden=true;hero.hidden=true;gear.hidden=true;fallback.hidden=false;
  let pos=Math.max(0,catalog.findIndex(x=>x.id===selectedId));
  function fallbackFish(step){
