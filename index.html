@@ -327,10 +327,12 @@ function drawFish(c,img,data,i,r,alpha=1,angle=0,shadow=false){
  const source=img[data[i].photo]||img.sprite||img;
  c.drawImage(source,crop[0],crop[1],crop[2],crop[3],d.x,d.y,d.w,d.h);c.restore()
 }
+// Cache the warped fish in a pixel-aligned buffer before applying rotation.
+let swimBuffer,swimBufferContext;
 // A side-on sprite can bend its tail and subtly turn in depth without distorting its head.
 function swim(c,l,img,data,i,t){
  const f=data[i],crop=f.crop,focus=l.heroFish,base=contain(focus,crop);
- const pulse=Math.sin(t*2.1),travel=Math.sin(t*.62),depth=Math.sin(t*.91);
+ const travel=Math.sin(t*.62),depth=Math.sin(t*.91);
  const k=.90+.027*depth;
  const w=base.w*k,h=base.h*k;
  const x=base.x+(base.w-w)/2+travel*(base.w-w)*.29;
@@ -338,16 +340,21 @@ function swim(c,l,img,data,i,t){
  const source=img[f.photo]||img.sprite||img;
  c.save();c.beginPath();c.rect(0,0,l.wide?l.sheetX:l.w,l.wide?l.h:l.titleY);c.clip();
  c.translate(x+w/2,y+h/2);c.rotate(-.025+.026*Math.sin(t*1.12));c.translate(-w/2,-h/2);
- // Compress the tail horizontally to suggest a side-to-side beat. The head stays rigid.
- // All catalog sprites face right, so deformation decreases toward the right.
+ // Rasterize adjacent strips at integer pixel boundaries, then rotate the entire image.
+ // This prevents fine seams from antialiasing each rotated strip individually.
+ if(!swimBuffer){swimBuffer=document.createElement('canvas');swimBufferContext=swimBuffer.getContext('2d')}
+ const bw=Math.min(1200,Math.max(crop[2],Math.ceil(base.w*2)));
+ const bh=Math.max(1,Math.round(bw*crop[3]/crop[2])),pad=Math.ceil(bh*.04);
+ if(swimBuffer.width!==bw||swimBuffer.height!==bh+pad*2){swimBuffer.width=bw;swimBuffer.height=bh+pad*2}
+ const bc=swimBufferContext;
+ bc.clearRect(0,0,bw,bh+pad*2);
  const n=36,amplitude=.095*(.5+.5*Math.sin(t*8.4));
- function bend(u){const a=Math.pow(1-u,2.5);return [w*(u+amplitude*a),h*.028*a*Math.sin(t*8.4-u*5)]}
+ function bend(u){const a=Math.pow(1-u,2.5);return [Math.round(bw*(u+amplitude*a)),bh*.028*a*Math.sin(t*8.4-u*5)]}
  for(let j=0;j<n;j++){
   const u=j/n,v=(j+1)/n,[a,ay]=bend(u),[b,by]=bend(v);
-  // Small overlap avoids transparent gaps between antialiased strips.
-  const overlap=Math.min(.35,w/n*.1);
-  c.drawImage(source,crop[0]+crop[2]*u,crop[1],crop[2]/n,crop[3],a,(ay+by)/2,b-a+overlap,h)
+  if(b>a)bc.drawImage(source,crop[0]+crop[2]*u,crop[1],crop[2]/n,crop[3],a,pad+Math.round((ay+by)/2),b-a,bh);
  }
+ c.drawImage(swimBuffer,0,-h*pad/bh,w,h*(bh+2*pad)/bh);
  c.restore()
 }
 function interp(a,b,t){return {x:mix(a.x,b.x,t),y:mix(a.y,b.y,t),w:mix(a.w,b.w,t),h:mix(a.h,b.h,t)}}
