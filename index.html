@@ -374,7 +374,7 @@ const math=Math;
 const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
 function buildRig(f,source){
  const [sx,sy,sw,sh]=f.crop,aspect=sh/sw;
- const w=math.min(520,sw),h=math.round(w*aspect),border=math.ceil(.14*w);
+ const w=math.min(420,sw),h=math.round(w*aspect),border=math.ceil(.14*w);
  const canvas=document.createElement('canvas');canvas.width=w+2*border;canvas.height=h+2*border;
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
  ctx.drawImage(source,sx,sy,sw,sh,0,0,w,h);
@@ -395,16 +395,8 @@ function buildRig(f,source){
  const mid=clamp(centers[2],.37,.62),tail=clamp(span(root)[0],.28,.72);
  const breadth=clamp(aspect*(tall ? .128:eel ? .18:.218),.038,.12);
  const pivot=longFin ? .75:bottom ? .71:.70;
- // Close both flanks at the snout, including rows where the outline
- // recedes behind the edge of the rectangular source crop.
- const nose=Array.from({length:rows+1},(_,j)=>{
-  const y=math.round(j*(h-1)/rows);
-  for(let i=w-1;i>=0;i--)if(texture[4*(y*w+i)+3]>170)return i/w;
-  return 0
- });
  const mesh=[],sections=Array.from({length:cols+1},(_,i)=>span(i/cols));
  const pace=(small?1.24:bottom?.84:tall?.77:1)*(.94+.14*math.sin(seed*2));
- const lap=(9+math.log2(f.cm+1)*.84)/pace;
  const high=/^(upside-down-catfish|betta|sailfin-molly|honey-gourami|pearl-gourami)$/.test(f.id);
  const grazer=(f.traits||'').includes('algae eater')||/cory|loach/.test(f.id)&&bottom;
  for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
@@ -414,7 +406,7 @@ function buildRig(f,source){
   const core=math.max(0,1-radius*radius-cross*cross);
   const [center,thickness]=sections[i];
   const spanRatio=(v-center)/math.max(.02,.46*thickness);
-  const depth=ease((nose[j]-u-.025)/.105)*breadth*core**.45*math.sqrt(math.max(0,1-spanRatio**2));
+  const depth=breadth*core**.45*math.sqrt(math.max(0,1-spanRatio**2));
   const zone=(x,y,rx,ry)=>math.max(0,1-((u-x)/rx)**2-((v-y)/ry)**2)**2;
   const gill=zone(pivot+.07,m+.045,.102,.222);
   const mouth=ease((u-.90)/.10)*ease((v-m+.07)/.16);
@@ -423,7 +415,7 @@ function buildRig(f,source){
   mesh.push({u,v,tx:u*(w-1),ty:v*(h-1),depth,gill,mouth,fin,rays,
     caudal:ease((root+.06-u)/(root+.06)),x:0,y:0,light:1});
  }
- return {w,h,canvas,ctx,picture,texture,border,mesh,pace,lap,high,grazer,aspect,bottom,longFin,tall,small,eel,seed,root,
+ return {w,h,canvas,ctx,picture,texture,border,mesh,pace,high,grazer,aspect,bottom,longFin,tall,small,eel,seed,root,
   spine:new Float64Array((cols+1)*4)}
 }
 // Rasterize a projected surface with bilinear sampling. Adjacent triangles
@@ -462,55 +454,46 @@ function triangle(r,a,b,c){
 function pose(r,t,kick){
  if(r.lastTime===t&&r.lastKick===kick)return r.cycle;
  const {mesh,spine,w,h,border,seed,small,longFin,bottom,tall,eel,root}=r;
- // A short propulsive stroke, then a longer glide against the current.
- const cycle=t*r.pace*(small?1.65:bottom ? .95:1.19)+seed+.34*math.sin(t*.83+seed);
- const effort=ease((math.sin(cycle)+.12)/.96);
- const drive=math.min(1,effort+kick),cadence=small?12.4:longFin?6.7:bottom?7.3:8.6;
- const phase=cadence*r.pace*t+seed-1.7*math.cos(cycle)+.42*math.sin(t*2+seed);
- const breath=math.sin(t*(small?8:4.9)+seed+.25*math.sin(phase*.25));
- const scull=math.sin(t*(5.6+.9*math.sin(seed))+seed);
- const orbit=2*math.PI*t/r.lap;
- const facing=math.cos(orbit),turn=ease((.29-facing)/.58);
- const yawView=math.PI*ease(turn),front=math.sin(yawView),lateral=math.cos(yawView);
- r.travel=math.sin(orbit);r.direction=lateral;
- const bearing=(1-front)*(.23*math.sin(cycle*.56)+.09*math.sin(t*.78+seed));
- const roll=.12*math.sin(cycle*.81)+.06*math.cos(phase);
- const amplitude=(tall ? .72:bottom&&!eel ? .83:1)*(.23+.76*drive);
+ // Hold station in a gentle current. Tail beats come in short bouts.
+ const clock=t*r.pace;
+ const cycle=clock*1.15+seed+.42*math.sin(clock*.69+seed)+.20*math.sin(clock*.31);
+ const drive=math.min(1,.73*ease((math.sin(cycle)-.03)/.93)+kick);
+ const cadence=small?10.1:longFin?6.1:bottom?6.6:7.5;
+ const phase=clock*cadence+seed-1.25*math.cos(cycle)+.24*math.sin(clock*1.8);
+ const breath=math.sin(t*(small?6.4:4.3)+seed+.22*math.sin(clock));
+ const scull=math.sin(t*(4.9+.6*math.sin(seed))+seed+.44*math.sin(t*1.9));
+ const bearing=.095+.058*math.sin(clock*.49+seed)+.025*math.sin(cycle);
+ const amplitude=(tall?.75:bottom&&!eel?.83:1)*(.24+.55*drive);
  // Integrate constant-length joints from head to tail. Angle changes travel
  // backwards along the spine, with a stronger stroke behind the peduncle.
  let x=1,z=0;
  for(let i=cols;i>=0;i--){
   const u=i/cols,s=1-u,idx=i*4;
-  const power=eel?(.25+.66*s):.065+.40*s*s+.59*ease((root+.14-u)/.28);
-  const yaw=bearing+amplitude*power*math.sin(phase-s*(eel?9.2:5.7))+.74*front*front*s*(r.travel>0?-1:1);
+  // Keep the skull rigid. The bend starts behind the gills and reaches
+  // maximum amplitude at the base of the tail, with a lag at the tips.
+  const power=eel?(.14+.77*s):ease((.68-u)/(.68-root))*(.58+.42*s);
+  const yaw=bearing+amplitude*power*math.sin(phase-s*(eel?8.7:5.4));
   const co=math.cos(yaw),si=math.sin(yaw);
   spine[idx]=x;spine[idx+1]=z;spine[idx+2]=co;spine[idx+3]=si;
   x-=co/cols;z-=si/cols
  }
- const ax=spine[4*25],az=spine[4*25+1],cr=math.cos(roll),sr=math.sin(roll);
+ const ax=spine[4*31],az=spine[4*31+1];
  r.picture.data.fill(0);
- // Draw the far flank first. Near the frontal view the head obscures the tail.
- for(const face of (front>.001?[lateral<0?1:-1,lateral<0?-1:1]:[lateral<0?-1:1])){
  for(let j=0;j<mesh.length;j++){
   const p=mesh[j],idx=(j%(cols+1))*4;
-  const flap=scull*(1-.46*drive)*p.fin;
-  const edge=math.sin(phase*.86+p.u*8)*p.rays;
-  const spread=math.sin(phase*.66+p.u*5)*p.rays*(p.v-.5);
-  const trailing=math.sin(phase-5.5+p.u*8)*p.caudal*(longFin ? .025:.009);
-  const fan=p.caudal*(longFin?.042+.052*drive:.014+.027*drive)*math.cos(phase-5);
-  const depth=face*(p.depth+(1-front)*(.013*p.gill*breath+.029*flap+.018*edge));
-  const side=spine[idx+1]-az+depth*spine[idx+2];
-  const vertical=(p.v-.5)*h*(1+fan)+w*(.012*breath*p.mouth+.015*flap+.018*spread+trailing);
-  const along=spine[idx]-ax-depth*spine[idx+3]+.125+.021*flap-.008*breath*p.gill+.009*edge;
-  const z=side*lateral+along*front,perspective=1+.10*z;
-  p.x=border+w*(.5+(along*lateral-side*front)*perspective);
-  p.y=border+h*.5+(vertical*cr+w*z*(sr+.18))*perspective;
-  p.light=1+.115*spine[idx+3]+.072*breath*p.gill+.12*flap+.06*edge+.038*math.sin(t*1.6+seed+4*p.u+2*p.v);
+  const flap=scull*(1-.38*drive)*p.fin;
+  const edge=math.sin(phase*.63+p.u*6)*p.rays;
+  const tailPhase=phase-5.4+2*p.u;
+  const fan=p.caudal*(longFin?.054:.028)*(1+.6*drive)*math.cos(tailPhase);
+  const side=spine[idx+1]-az,arc=spine[idx]-ax+.775;
+  const height=(p.v-.5)*(1+fan)+.009*breath*p.mouth+.016*flap+.009*edge;
+  p.x=border+w*(arc-p.depth*spine[idx+3]+.012*flap-.004*breath*p.gill+.004*edge);
+  p.y=border+h*(.5+height)+w*(.14*side+.004*p.caudal*math.sin(tailPhase));
+  p.light=1+.10*(spine[idx+3]-bearing)+.052*breath*p.gill+.09*flap+.045*edge;
  }
  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
   const a=j*(cols+1)+i,b=a+cols+1;
   triangle(r,mesh[a],mesh[a+1],mesh[b]);triangle(r,mesh[b],mesh[a+1],mesh[b+1])
- }
  }
  r.ctx.putImageData(r.picture,0,0);
  r.lastTime=t;r.lastKick=kick;r.cycle=cycle;return cycle
@@ -532,18 +515,19 @@ function renderPose(c,l,img,data,i,t,kick,focus,angle){
   rigs.set(f,buildRig(f,img[f.photo]||img.sprite||img))
  }
  const r=rigs.get(f),cycle=pose(r,t,kick);
- const level=math.sin(.62*t*r.pace+r.seed);
- // A compressed length scale keeps even the smallest species identifiable.
- const size=clamp(.51+.079*math.log2(f.cm),.58,.86)+.012*math.sin(cycle*.56-.9);
+ const clock=t*r.pace,level=.66*math.sin(.61*clock+r.seed)+.34*math.sin(.93*clock);
+ // Keep the fish at a constant viewing distance. A small correction follows
+ // each stroke. A tap adds a short forward impulse, then it settles.
+ const size=clamp(.51+.079*math.log2(f.cm),.58,.86);
  const w=base.w*size,h=base.h*size;
- const run=math.max(0,math.min((focus.w-w)*.36,w*.62));
- const x=focus.x+focus.w*.5+run*r.travel;
- const room=math.min(base.w*.12,(focus.h-h)*.33);
- const peck=r.grazer?ease((math.sin(t*.86+r.seed)-.5)*2):0;
- const y=base.y+base.h*.5+room*((r.bottom?.53:r.high?-.52:0)+(r.high||r.bottom?.27:.62)*level+.20*peck-.36*kick);
+ const run=math.min(w*.038,(focus.w-w)*.24);
+ const x=focus.x+focus.w*.5+run*(.43*math.sin(.57*clock+r.seed)-.31*math.cos(cycle-.6)+kick);
+ const room=math.min(base.w*.13,(focus.h-h)*.34);
+ const peck=r.grazer?ease((math.sin(clock*.82+r.seed)-.68)/.32):0;
+ const y=base.y+base.h*.5+room*((r.bottom?.78:r.high?-.72:0)+(r.high||r.bottom?.21:.36)*level+.16*peck-.21*kick);
  const pad=w*r.border/r.w;
  c.save();c.beginPath();c.rect(0,0,l.wide?l.sheetX:l.w,l.wide?l.h:l.titleY);c.clip();
- c.translate(x,y);c.rotate(angle+r.direction*(.052*math.cos(.67*t+r.seed)+.024*math.sin(cycle)-.075*kick+.13*peck));
+ c.translate(x,y);c.rotate(angle+.026*math.cos(.61*clock+r.seed)+.009*math.sin(cycle)-.046*kick+.085*peck);
  if(f.id==='upside-down-catfish')c.scale(1,-1);
  c.drawImage(r.canvas,-w/2-pad,-h/2-pad,w+2*pad,h+2*pad);c.restore()
 }
@@ -702,7 +686,7 @@ function kickLevel(){
 }
 function drawPose(){
  const ratio=swimmer.width/(canvas.width/dpr);
- swimContext.setTransform(1,0,0,1,0,0);swimContext.clearRect(0,0,swimmer.width,swimmer.height);
+ swimContext.setTransform(1,0,0,1,0,0);swimContext.clearRect(0,0,Math.ceil((dx+scale*(l.wide?l.sheetX:l.w))*ratio),Math.ceil((dy+scale*(l.wide?l.h:l.titleY))*ratio));
  swimContext.setTransform(ratio*scale,0,0,ratio*scale,dx*ratio,dy*ratio);
  R.swim(swimContext,l,art,data,current,swimTime,kickLevel())
 }
@@ -711,7 +695,7 @@ function swimTick(now){
  if(isOpen||document.hidden||swimmer.hidden||reduce.matches)return;
  if(swimLast===null)swimLast=now;
  const elapsed=now-swimLast;
- if(elapsed>=1000/30-1){
+ if(elapsed>=1000/60-1){
   swimTime+=Math.min(elapsed,125)/1000;swimLast=now;drawPose()
  }
  if(R.motionAvailable)swimFrame=requestAnimationFrame(swimTick)
