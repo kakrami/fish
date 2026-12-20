@@ -327,35 +327,159 @@ function drawFish(c,img,data,i,r,alpha=1,angle=0,shadow=false){
  const source=img[data[i].photo]||img.sprite||img;
  c.drawImage(source,crop[0],crop[1],crop[2],crop[3],d.x,d.y,d.w,d.h);c.restore()
 }
-// Cache the warped fish in a pixel-aligned buffer before applying rotation.
-let swimBuffer,swimBufferContext;
-// A side-on sprite can bend its tail and subtly turn in depth without distorting its head.
-function swim(c,l,img,data,i,t){
- const f=data[i],crop=f.crop,focus=l.heroFish,base=contain(focus,crop);
- const travel=Math.sin(t*.62),depth=Math.sin(t*.91);
- const k=.90+.027*depth;
- const w=base.w*k,h=base.h*k;
- const x=base.x+(base.w-w)/2+travel*(base.w-w)*.29;
- const y=base.y+(base.h-h)/2+Math.sin(t*1.12)*(base.h-h)*.30;
- const source=img[f.photo]||img.sprite||img;
- c.save();c.beginPath();c.rect(0,0,l.wide?l.sheetX:l.w,l.wide?l.h:l.titleY);c.clip();
- c.translate(x+w/2,y+h/2);c.rotate(-.025+.026*Math.sin(t*1.12));c.translate(-w/2,-h/2);
- // Rasterize adjacent strips at integer pixel boundaries, then rotate the entire image.
- // This prevents fine seams from antialiasing each rotated strip individually.
- if(!swimBuffer){swimBuffer=document.createElement('canvas');swimBufferContext=swimBuffer.getContext('2d')}
- const bw=Math.min(1200,Math.max(crop[2],Math.ceil(base.w*2)));
- const bh=Math.max(1,Math.round(bw*crop[3]/crop[2])),pad=Math.ceil(bh*.04);
- if(swimBuffer.width!==bw||swimBuffer.height!==bh+pad*2){swimBuffer.width=bw;swimBuffer.height=bh+pad*2}
- const bc=swimBufferContext;
- bc.clearRect(0,0,bw,bh+pad*2);
- const n=36,amplitude=.095*(.5+.5*Math.sin(t*8.4));
- function bend(u){const a=Math.pow(1-u,2.5);return [Math.round(bw*(u+amplitude*a)),bh*.028*a*Math.sin(t*8.4-u*5)]}
- for(let j=0;j<n;j++){
-  const u=j/n,v=(j+1)/n,[a,ay]=bend(u),[b,by]=bend(v);
-  if(b>a)bc.drawImage(source,crop[0]+crop[2]*u,crop[1],crop[2]/n,crop[3],a,pad+Math.round((ay+by)/2),b-a,bh);
+// Side-view body rig. Coordinates are in body lengths from the tail to the nose.
+// The two slots cover the outgoing and incoming profiles during a swipe.
+const rigs=new Map(),cols=40,rows=20;
+const math=Math;
+const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+function buildRig(f,source){
+ const [sx,sy,sw,sh]=f.crop,aspect=sh/sw;
+ const w=math.min(520,sw),h=math.round(w*aspect),border=math.ceil(.14*w);
+ const canvas=document.createElement('canvas');canvas.width=w+2*border;canvas.height=h+2*border;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ ctx.drawImage(source,sx,sy,sw,sh,0,0,w,h);
+ const texture=ctx.getImageData(0,0,w,h).data,picture=ctx.createImageData(canvas.width,canvas.height);
+ const bottom=/catfish|loach|pleco|cory|otocinclus|bristlenose|synodontis/i.test(f.group+' '+f.id);
+ const longFin=/^(betta|guppy|sailfin-molly|endlers-livebearer)$/.test(f.id);
+ const tall=/^(angelfish|discus|black-calvus)$/.test(f.id);
+ const small=/tetra|danio|rasbora|livebearer/i.test(f.group);
+ const eel=f.id==='kuhli-loach',root=longFin ? .39:eel ? .12:.20;
+ const seed=[...f.id].reduce((a,b)=>(a*31+b.charCodeAt(0))%983,0)/157;
+ // Trace opaque spans to locate the caudal peduncle and the center of the flank.
+ function span(u){
+  const x=math.round(u*(w-1));let top=h,base=-1;
+  for(let y=0;y<h;y++)if(texture[4*(y*w+x)+3]>160){top=math.min(top,y);base=y}
+  return base<top?[.5,.6]:[(top+base)/(2*h),(base-top)/h]
  }
- c.drawImage(swimBuffer,0,-h*pad/bh,w,h*(bh+2*pad)/bh);
- c.restore()
+ const centers=[.46,.53,.60,.67,.74].map(u=>span(u)[0]).sort((a,b)=>a-b);
+ const mid=clamp(centers[2],.37,.62),tail=clamp(span(root)[0],.28,.72);
+ const breadth=clamp(aspect*(tall ? .128:eel ? .18:.218),.038,.12);
+ const pivot=longFin ? .75:bottom ? .71:.70;
+ const mesh=[];
+ for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
+  const u=i/cols,v=j/rows,m=mix(tail,mid,ease((u-root)/.31));
+  const radius=(u-(root+1)*.5)/((1-root)*.5);
+  const cross=(v-m)/(tall ? .35:longFin ? .235:.34);
+  const core=math.max(0,1-radius*radius-cross*cross);
+  const depth=breadth*core**.68;
+  const zone=(x,y,rx,ry)=>math.max(0,1-((u-x)/rx)**2-((v-y)/ry)**2)**2;
+  const gill=zone(pivot+.07,m+.045,.102,.222);
+  const mouth=ease((u-.90)/.10)*ease((v-m+.07)/.16);
+  const fin=zone(pivot-.107,m+.135,.162,.18);
+  const rays=ease((math.abs(v-m)-.20)/.24)*ease((.84-u)/.25);
+  mesh.push({u,v,tx:u*(w-1),ty:v*(h-1),depth,gill,mouth,fin,rays,
+    caudal:ease((root+.06-u)/(root+.06)),x:0,y:0,light:1});
+ }
+ return {w,h,canvas,ctx,picture,texture,border,mesh,aspect,bottom,longFin,tall,small,eel,seed,root,
+  spine:new Float64Array((cols+1)*4)}
+}
+// Rasterize a projected surface with bilinear sampling. Adjacent triangles
+// use identical half-open coverage, so transparent fins have no internal edges.
+function triangle(r,a,b,c){
+ if(a.y>b.y){const p=a;a=b;b=p}
+ if(b.y>c.y){const p=b;b=c;c=p}
+ if(a.y>b.y){const p=a;a=b;b=p}
+ const dx=b.x-a.x,dy=b.y-a.y,ex=c.x-a.x,ey=c.y-a.y,det=dx*ey-dy*ex;
+ if(math.abs(det)<.0001)return;
+ const du=((b.tx-a.tx)*ey-(c.tx-a.tx)*dy)/det;
+ const dv=((b.ty-a.ty)*ey-(c.ty-a.ty)*dy)/det;
+ const dl=((b.light-a.light)*ey-(c.light-a.light)*dy)/det;
+ const W=r.picture.width,T=r.texture,out=r.picture.data,w=r.w;
+ const end=math.min(r.picture.height,math.ceil(c.y-.5));
+ for(let y=math.max(0,math.ceil(a.y-.5));y<end;y++){
+  const py=y+.5,frac=(py-a.y)/ey;
+  const left=a.x+frac*ex,right=py<b.y?a.x+(py-a.y)*dx/dy:b.x+(py-b.y)*(c.x-b.x)/(c.y-b.y);
+  const first=math.max(0,math.ceil(math.min(left,right)-.5)),last=math.min(W,math.ceil(math.max(left,right)-.5));
+  const offset=first+.5-left;
+  let u=a.tx+frac*(c.tx-a.tx)+du*offset,v=a.ty+frac*(c.ty-a.ty)+dv*offset;
+  let light=a.light+frac*(c.light-a.light)+dl*offset;
+  for(let x=first,k=(y*W+first)*4;x<last;x++,k+=4,u+=du,v+=dv,light+=dl){
+   const iu=u|0,iv=v|0,fu=u-iu,fv=v-iv,idx=(iv*w+iu)*4,down=idx+w*4;
+   const l=(1-fu)*(1-fv),m=fu*(1-fv),n=(1-fu)*fv,o=fu*fv;
+   const alpha=T[idx+3]*l+T[idx+7]*m+T[down+3]*n+T[down+7]*o;
+   if(alpha<1)continue;
+   out[k+3]=alpha;
+   for(let channel=0;channel<3;channel++){
+    const q=idx+channel,d=down+channel;
+    out[k+channel]=(T[q]*l+T[q+4]*m+T[d]*n+T[d+4]*o)*light
+   }
+  }
+ }
+}
+function pose(r,t,kick){
+ if(r.lastTime===t&&r.lastKick===kick)return r.cycle;
+ const {mesh,spine,w,h,border,seed,small,longFin,bottom,tall,eel,root}=r;
+ // A short propulsive stroke, then a longer glide against the current.
+ const cycle=t*(small?1.65:bottom ? .95:1.19)+seed+.34*math.sin(t*.83+seed);
+ const effort=ease((math.sin(cycle)+.12)/.96);
+ const drive=math.min(1,effort+kick),cadence=small?12.4:longFin?6.7:bottom?7.3:8.6;
+ const phase=cadence*t+seed-1.7*math.cos(cycle)+.42*math.sin(t*2+seed);
+ const breath=math.sin(t*(small?8:4.9)+seed+.25*math.sin(phase*.25));
+ const scull=math.sin(phase*.72+seed);
+ const bearing=.31*math.sin(cycle*.56)+.09*math.sin(t*.78+seed);
+ const roll=.12*math.sin(cycle*.81)+.06*math.cos(phase);
+ const amplitude=(tall ? .72:bottom&&!eel ? .83:1)*(.23+.76*drive);
+ // Integrate constant-length joints from head to tail. Angle changes travel
+ // backwards along the spine, with a stronger stroke behind the peduncle.
+ let x=1,z=0;
+ for(let i=cols;i>=0;i--){
+  const u=i/cols,s=1-u,idx=i*4;
+  const power=eel?(.25+.66*s):.065+.40*s*s+.59*ease((root+.14-u)/.28);
+  const yaw=bearing+amplitude*power*math.sin(phase-s*(eel?9.2:5.7));
+  const co=math.cos(yaw),si=math.sin(yaw);
+  spine[idx]=x;spine[idx+1]=z;spine[idx+2]=co;spine[idx+3]=si;
+  x-=co/cols;z-=si/cols
+ }
+ const ax=spine[4*25],az=spine[4*25+1],cr=math.cos(roll),sr=math.sin(roll);
+ for(let j=0;j<mesh.length;j++){
+  const p=mesh[j],idx=(j%(cols+1))*4;
+  const flap=scull*(1-.46*drive)*p.fin;
+  const edge=math.sin(phase*.86+p.u*8)*p.rays;
+  const spread=math.sin(phase*.66+p.u*5)*p.rays*(p.v-.5);
+  const trailing=math.sin(phase-5.5+p.u*8)*p.caudal*(longFin ? .025:.009);
+  const fan=p.caudal*(.014+.027*drive)*math.cos(phase-5);
+  const depth=p.depth+.013*p.gill*breath+.029*flap+.018*edge;
+  const side=spine[idx+1]-az+depth*spine[idx+2];
+  const vertical=(p.v-.5)*h*(1+fan)+w*(.012*breath*p.mouth+.015*flap+.018*spread+trailing);
+  const perspective=1+.10*side;
+  p.x=border+w*(.625+(spine[idx]-ax-depth*spine[idx+3]+.021*flap-.008*breath*p.gill+.009*edge)*perspective);
+  p.y=border+h*.5+(vertical*cr+w*side*(sr+.225))*perspective;
+  p.light=1+.115*spine[idx+3]+.072*breath*p.gill+.12*flap+.06*edge+.038*math.sin(t*1.6+seed+4*p.u+2*p.v);
+ }
+ r.picture.data.fill(0);
+ for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+  const a=j*(cols+1)+i,b=a+cols+1;
+  triangle(r,mesh[a],mesh[a+1],mesh[b]);triangle(r,mesh[b],mesh[a+1],mesh[b+1])
+ }
+ r.ctx.putImageData(r.picture,0,0);
+ r.lastTime=t;r.lastKick=kick;r.cycle=cycle;return cycle
+}
+let staticOnly=false;
+function swim(c,l,img,data,i,t,kick=0,focus=l.heroFish,angle=0){
+ if(staticOnly){drawFish(c,img,data,i,focus,1,angle);return}
+ try{renderPose(c,l,img,data,i,t,kick,focus,angle)}
+ catch(err){
+  staticOnly=true;rigs.clear();console.warn('Motion unavailable',err);
+  drawFish(c,img,data,i,focus,1,angle)
+ }
+}
+function renderPose(c,l,img,data,i,t,kick,focus,angle){
+ const f=data[i],base=contain(focus,f.crop);
+ if(!rigs.has(f)){
+  if(rigs.size===2)rigs.delete(rigs.keys().next().value);
+  rigs.set(f,buildRig(f,img[f.photo]||img.sprite||img))
+ }
+ const r=rigs.get(f),cycle=pose(r,t,kick);
+ const advance=-math.cos(cycle-.58),level=math.sin(.67*t+r.seed);
+ const size=.838+.038*math.sin(cycle*.56-.9)+.016*kick;
+ const w=base.w*size,h=base.h*size;
+ const x=base.x+base.w*(.49+.053*advance+.012*math.sin(t*.65+r.seed)+.027*kick);
+ const room=math.min(base.w*.105,(focus.h-h)*.33);
+ const y=base.y+base.h*.5+room*(r.bottom ? .55+.27*level:.7*level+.22*advance-.45*kick);
+ const pad=w*r.border/r.w;
+ c.save();c.beginPath();c.rect(0,0,l.wide?l.sheetX:l.w,l.wide?l.h:l.titleY);c.clip();
+ c.translate(x,y);c.rotate(angle+.052*math.cos(.67*t+r.seed)+.024*math.sin(cycle)-.075*kick);
+ c.drawImage(r.canvas,-w/2-pad,-h/2-pad,w+2*pad,h+2*pad);c.restore()
 }
 function interp(a,b,t){return {x:mix(a.x,b.x,t),y:mix(a.y,b.y,t),w:mix(a.w,b.w,t),h:mix(a.h,b.h,t)}}
 function shifted(tile,offset){
@@ -391,12 +515,15 @@ function draw(c,l,img,data,state){
  const from=state.from??state.current,to=state.to??state.current,p=clamp(state.p??1,0,1),dir=state.dir||1;
  backdrop(c,l,from,to,p,state.scene,data,dir);
  const focus=l.heroFish;
- if(from!==to&&p<1){
+ if(from!==to){
   c.save();c.beginPath();c.rect(0,0,l.wide?l.sheetX:l.w,l.wide?l.h:l.titleY);c.clip();
   function glide(i,d){
    const v=Math.abs(d),k=1-.12*v;
    const r={x:focus.x+focus.w*(1-k)/2+dir*d*l.heroW*.99,y:focus.y+focus.h*(1-k)/2+Math.sin(d*Math.PI)*focus.h*.043,w:focus.w*k,h:focus.h*k};
-   drawFish(c,img,data,i,r,1-v*v,-.035+d*dir*.085,true)
+   if(state.motion){
+    c.save();c.globalAlpha=1-v*v;
+    swim(c,l,img,data,i,state.time,i===from?state.kick:0,r,d*dir*.085);c.restore()
+   }else drawFish(c,img,data,i,r,1-v*v,-.035+d*dir*.085,true)
   }
   glide(from,-p);glide(to,1-p);c.restore();
   if(state.dragging)copy(c,l,data,from,1-.35*p,-p*5);
@@ -434,7 +561,7 @@ function empty(c,w,h,scene){
  const l={w,h,heroW:w,heroH:h,heroFish:{x:0,y:0,w,h}};
  backdrop(c,l,0,0,1,scene,[{accent:'#6bafc0'}])
 }
-root.LensRenderer={layout,draw,drawTray,empty,contain,palette,swim};
+root.LensRenderer={layout,draw,drawTray,empty,contain,palette,swim,get motionAvailable(){return !staticOnly}};
 })(typeof globalThis!=='undefined'?globalThis:this);
 </script><script>(function(){
 'use strict';
@@ -465,33 +592,39 @@ function paintTray(){
  if(ready&&l&&data.length)R.drawTray(c,l,art,data,state())
 }
 const swimmer=document.getElementById('swimmer'),swimContext=swimmer.getContext('2d');
-let swimFrame=0,swimEpoch=0,lastSwim=-Infinity;
-function canSwim(){return ready&&l&&data.length&&!isOpen&&!document.hidden&&!reduce.matches&&from===to&&p===1&&!!swimContext}
-function stopSwim(){cancelAnimationFrame(swimFrame);swimFrame=0;swimmer.hidden=true}
+let swimFrame=0,swimTime=0,swimLast=null,kickStart=-10;
+function kickLevel(){
+ const dt=swimTime-kickStart;
+ return dt>=1?0:Math.sin(Math.PI*dt)*Math.exp(-2.7*dt)*2.6
+}
+function drawPose(){
+ const ratio=swimmer.width/(canvas.width/dpr);
+ swimContext.setTransform(1,0,0,1,0,0);swimContext.clearRect(0,0,swimmer.width,swimmer.height);
+ swimContext.setTransform(ratio*scale,0,0,ratio*scale,dx*ratio,dy*ratio);
+ R.swim(swimContext,l,art,data,current,swimTime,kickLevel())
+}
 function swimTick(now){
  swimFrame=0;
- if(!canSwim()){stopSwim();return}
- if(now-lastSwim>=1000/30-1){
-  if(!swimEpoch)swimEpoch=now;
-  lastSwim=now;
-  const ratio=swimmer.width/(canvas.width/dpr);
-  swimContext.setTransform(1,0,0,1,0,0);swimContext.clearRect(0,0,swimmer.width,swimmer.height);
-  swimContext.setTransform(ratio*scale,0,0,ratio*scale,dx*ratio,dy*ratio);
-  R.swim(swimContext,l,art,data,current,(now-swimEpoch)/1000);
+ if(isOpen||document.hidden||swimmer.hidden||reduce.matches)return;
+ if(swimLast===null)swimLast=now;
+ const elapsed=now-swimLast;
+ if(elapsed>=1000/30-1){
+  swimTime+=Math.min(elapsed,125)/1000;swimLast=now;drawPose()
  }
- swimFrame=requestAnimationFrame(swimTick)
+ if(R.motionAvailable)swimFrame=requestAnimationFrame(swimTick)
 }
 function paint(){
  if(!ready)return;
- const live=canSwim();
- if(!live)stopSwim();
+ cancelAnimationFrame(swimFrame);swimFrame=0;swimLast=null;
+ const motion=!!(l&&data.length&&swimContext&&!reduce.matches),live=motion&&from===to;
+ swimmer.hidden=!live;
  c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle='#071e2d';c.fillRect(0,0,canvas.width/dpr,canvas.height/dpr);
  c.setTransform(dpr*scale,0,0,dpr*scale,dx*dpr,dy*dpr);
  if(!data.length){R.empty(c,canvas.width/dpr,canvas.height/dpr,scene);return}
- if(l)R.draw(c,l,art,data,{...state(),live});
+ if(l)R.draw(c,l,art,data,{...state(),live,motion,time:swimTime,kick:kickLevel()});
  if(live){
-  swimmer.hidden=false;
-  cancelAnimationFrame(swimFrame);swimFrame=0;lastSwim=-Infinity;swimTick(performance.now())
+  drawPose();
+  if(!isOpen&&!document.hidden&&R.motionAvailable){swimLast=performance.now();swimFrame=requestAnimationFrame(swimTick)}
  }
 }
 function rebuildButtons(){
@@ -603,7 +736,7 @@ function resize(ensure=false){
  if(!ready)return;
  if(gesture)resetGesture();if(scrub)stopScrub();
  const oldColumn=l?.tray.stride?offset/l.tray.stride:0;
- const w=Math.max(1,Math.floor(app.clientWidth)),h=Math.max(1,Math.floor(locked?.height||app.clientHeight));dpr=Math.min(3,window.devicePixelRatio||1);canvas.width=Math.ceil(w*dpr);canvas.height=Math.ceil(h*dpr);swimmer.width=Math.ceil(w*Math.min(2,dpr));swimmer.height=Math.ceil(h*Math.min(2,dpr));lastSwim=-Infinity;scale=1;dx=dy=0;
+ const w=Math.max(1,Math.floor(app.clientWidth)),h=Math.max(1,Math.floor(locked?.height||app.clientHeight));dpr=Math.min(3,window.devicePixelRatio||1);canvas.width=Math.ceil(w*dpr);canvas.height=Math.ceil(h*dpr);swimmer.width=Math.ceil(w*Math.min(2,dpr));swimmer.height=Math.ceil(h*Math.min(2,dpr));scale=1;dx=dy=0;
  if(!data.length){l=null;offset=0;hero.hidden=true;pages.hidden=true;hits.hidden=true;paint();return}
  hero.hidden=false;hits.hidden=false;
  try{l=R.layout(c,w,h,data)}catch(e){const dims=w/h>1.2?[844,390]:[320,568];l=R.layout(c,...dims,data);scale=Math.min(w/l.w,h/l.h);dx=(w-l.w*scale)/2;dy=(h-l.h*scale)/2}
@@ -928,16 +1061,20 @@ function showRecent(){
   const chip=document.createElement('button');chip.type='button';chip.className='recent-item';
   chip.textContent=group?q+' · '+group:q;
   chip.addEventListener('click',()=>{
-   search.value=q;search.focus({preventScroll:true});setGroup(group);remember(q)
+   search.value=q;setGroup(group);remember(q);keepSearchFocus()
   });
   recentList.append(chip)
  }
  recentList.scrollLeft=0
 }
+// Keep an existing editing session. Never open a keyboard on behalf of a disappearing button.
+function keepSearchFocus(){
+ if(document.activeElement!==search)category.focus({preventScroll:true})
+}
 recents.addEventListener('mousedown',e=>e.preventDefault());
 clearRecent.addEventListener('click',()=>{
  historyItems=[];saveHistory();recents.hidden=true;recentList.replaceChildren();recentList.dataset.key='';
- search.focus({preventScroll:true})
+ keepSearchFocus()
 });
 function updateUndo(message=''){
  clearTimeout(noticeTimer);
@@ -1180,7 +1317,7 @@ window.addEventListener('popstate',()=>{
 });
 function openManager(){
  if(!ready||isOpen)return;
- if(gesture){resetGesture();paint()}if(scrub)stopScrub();
+ if(gesture||animation)resetGesture();if(scrub)stopScrub();
  isOpen=true;clearTimeout(managerTimer);fixScene();sizeMenu();paint();
  choosing=false;groupView.hidden=true;catalogView.hidden=false;category.setAttribute('aria-expanded','false');
  catalogView.classList.remove('returning');
@@ -1226,7 +1363,7 @@ category.addEventListener('mousedown',e=>{if(document.activeElement===search)e.p
 category.addEventListener('click',showGroups);
 back.addEventListener('click',()=>leaveGroups());
 clearSearch.addEventListener('pointerdown',e=>e.preventDefault());
-clearSearch.addEventListener('click',()=>{search.value='';renderManager();search.focus({preventScroll:true})});
+clearSearch.addEventListener('click',()=>{search.value='';renderManager();keepSearchFocus()});
 clearGroup.addEventListener('mousedown',e=>{if(document.activeElement===search)e.preventDefault()});
 clearGroup.addEventListener('click',()=>{setGroup('');if(document.activeElement!==search)category.focus({preventScroll:true})});
 search.addEventListener('focus',()=>{queueMenuSize();showRecent()});
@@ -1275,7 +1412,7 @@ document.addEventListener('keydown',e=>{
  if(dest!==gear)dest.scrollIntoView?.({block:'nearest'})
 });
 hero.addEventListener('pointerdown',e=>{
- if(isOpen||gesture||data.length<2||e.button>0)return;
+ if(isOpen||gesture||!data.length||e.button>0)return;
  gesture={id:e.pointerId,x:e.clientX,y:e.clientY,last:e.clientX,time:performance.now(),velocity:0,active:false};
  hero.setPointerCapture?.(e.pointerId)
 });
@@ -1283,7 +1420,7 @@ function follow(e){
  const g=gesture;if(!g||g.id!==e.pointerId)return;
  const dx=e.clientX-g.x,dy=e.clientY-g.y,now=performance.now(),dt=now-g.time;
  if(!g.active){
-  if(Math.abs(dx)<7||Math.abs(dx)<Math.abs(dy)*1.25)return;
+  if(data.length<2||Math.abs(dx)<7||Math.abs(dx)<Math.abs(dy)*1.25)return;
   g.active=true;copyP=null;cancelAnimationFrame(animation);animation=0;from=current
  }
  if(dt>0&&e.clientX!==g.last){g.velocity=(e.clientX-g.last)/dt;g.time=now;g.last=e.clientX}
@@ -1295,7 +1432,11 @@ hero.addEventListener('pointermove',follow);
 hero.addEventListener('pointerup',e=>{
  if(!gesture||gesture.id!==e.pointerId)return;
  follow(e);const g=gesture;
- if(!g.active){gesture=null;return}
+ if(!g.active){
+  gesture=null;
+  if(!reduce.matches&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<7&&performance.now()-g.time<450&&swimTime-kickStart>1)kickStart=swimTime;
+  return
+ }
  const dx=e.clientX-g.x,fast=performance.now()-g.time<90&&-g.velocity*dir>.47;
  const commit=Math.abs(dx)>Math.min(92,l.heroW*scale*.18)||(Math.abs(dx)>19&&fast);
  if(commit){current=to;describe(current);persist();reveal(current)}
