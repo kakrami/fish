@@ -564,32 +564,35 @@ function pectoral(ctx,x,y,length){
 }
 // Each ray pivots about the narrow fin base. The leading ray starts the
 // stroke, the outer membrane trails it and folds on the return stroke.
-function paddle(r,phase,drive){
+function paddle(r,phase,{drive,effort,brake}){
  const {joint,fin,ctx:c}=r;
  if(!fin.length)return;
  let x=0,y=0;
  for(const [p,w] of joint){x+=p.x*w;y+=p.y*w}
- const len=fin.length,fold=.5+.5*math.cos(phase),reach=1-.37*fold-.14*drive;
- const spread=.43+.41*(1-fold)-.14*drive;
- const angle=.05+.36*math.sin(phase)+.15*fold;
+ const len=fin.length,fold=.5+.5*math.cos(phase);
+ const open=clamp((1-fold)*effort+.31*brake,0,1);
+ const reach=.68+.32*open-.14*drive;
+ const spread=.28+.55*open-.09*drive;
+ const angle=.035+(.225+.13*effort)*math.sin(phase)+.11*fold+.14*brake;
  const rays=[];
  for(let i=0;i<=12;i++){
   const u=i/12,q=u-.5,a=angle+q*spread;
-  const lag=.23*math.cos(phase-u*.64)+.12*q;
-  const l=len*(1-.98*q*q-.10*u)*(1-.019*(i%2));
+  const lag=.21*effort*math.cos(phase-u*.84)+.105*q;
+  const l=len*(1-.86*q*q-.16*u)*(1-.019*(i%2));
   const base=q*len*.094;
   rays.push({base,cx:-.54*l*reach*math.cos(a),cy:base+.53*l*math.sin(a),
     x:-l*reach*math.cos(a-lag),y:base+l*math.sin(a-lag*.67)})
  }
  const first=rays[0],last=rays[12];
  c.save();c.translate(x,y);
+ c.globalAlpha=.66+.22*open;
  if(fin.paint){
   const {layer,radius,tilt,offset,width}=fin.paint;
-  c.save();c.rotate(-angle+.085*math.cos(phase));
+  c.save();c.rotate(-angle+.095*effort*math.cos(phase));
   const scale=spread/width;
   c.transform(reach,tilt*scale,0,scale,0,-offset*len*scale);
-  c.globalAlpha=.795;c.drawImage(layer,-radius,-radius);c.restore();
-  c.globalAlpha=.79
+  c.globalAlpha*=.79;c.drawImage(layer,-radius,-radius);c.restore();
+  c.globalAlpha*=.83
  }
  c.beginPath();c.moveTo(0,first.base);c.quadraticCurveTo(first.cx,first.cy,first.x,first.y);
  for(let i=1;i<rays.length;i++)c.lineTo(rays[i].x,rays[i].y);
@@ -632,7 +635,7 @@ function buildRig(f,source){
  const centers=[.46,.53,.60,.67,.74].map(u=>span(u)[0]).sort((a,b)=>a-b);
  const mid=clamp(centers[2],.37,.62),tail=clamp(span(root)[0],.28,.72);
  const breadth=clamp(aspect*(tall ? .128:eel ? .18:.218),.038,.12);
- const pivot=longFin ? .75:bottom ? .71:.70;
+ const operculum=math.min(.855,fx+.052);
  const mesh=[],sections=Array.from({length:cols+1},(_,i)=>span(i/cols));
  const pace=(small?1.24:bottom?.84:tall?.77:1)*(.94+.14*math.sin(seed*2));
  const high=/^(upside-down-catfish|betta|sailfin-molly|honey-gourami|pearl-gourami)$/.test(f.id);
@@ -646,7 +649,7 @@ function buildRig(f,source){
   const spanRatio=(v-center)/math.max(.02,.46*thickness);
   const depth=breadth*core**.45*math.sqrt(math.max(0,1-spanRatio**2));
   const zone=(x,y,rx,ry)=>math.max(0,1-((u-x)/rx)**2-((v-y)/ry)**2)**2;
-  const gill=zone(pivot+.07,m+.045,.102,.222);
+  const gill=zone(operculum,fy-.048,.085,.19);
   const mouth=ease((u-.90)/.10)*ease((v-m+.07)/.16);
   // The rays are pinned at their insertion line. Only the free
   // portion of each projecting fin changes angle or folds.
@@ -660,7 +663,7 @@ function buildRig(f,source){
  const a=fx*cols-i,b=fy*rows-j;
  const joint=[[mesh[n],(1-a)*(1-b)],[mesh[n+1],a*(1-b)],[mesh[n+cols+1],(1-a)*b],[mesh[n+cols+2],a*b]];
  return {w,h,canvas,ctx,picture,texture,border,mesh,pace,joint,fin,high,grazer,aspect,bottom,longFin,tall,small,eel,seed,root,
-  spine:new Float64Array((cols+1)*4)}
+  spine:new Float64Array((cols+1)*4),edges:new Float64Array((cols+1)*4)}
 }
 // Rasterize a projected surface with bilinear sampling. Adjacent triangles
 // use identical half-open coverage, so transparent fins have no internal edges.
@@ -695,23 +698,76 @@ function triangle(r,a,b,c){
   }
  }
 }
-function pose(r,t,kick){
- const stroke=t*(r.small?8.4:r.bottom?4.6:6.1)*r.pace+r.seed+.52*math.sin(t*1.9+r.seed);
- if(r.lastTime===t&&r.lastKick===kick)return r.cycle;
- return articulate(r,t,kick,stroke)
+// Evaluate a swim bout at an absolute time. A swipe, pause or missed frame
+// can revisit any pose without integrating from the last painted position.
+const tau=2*math.PI;
+function bout(r,t,kick){
+ const {seed,pace,small,tall,bottom,grazer}=r;
+ const clock=t*pace,period=5.9;
+ const noise=n=>.5+.5*math.sin(n*2.391+seed*3.72+1.68*math.sin(n*1.21+seed));
+ const start=n=>n*period+1.52*noise(n);
+ const now=clock+1.28+1.93*noise(-2);
+ let n=math.floor(now/period);
+ if(start(n)>now)n--;
+ const age=now-start(n),interval=start(n+1)-start(n);
+ const strength=.66+.34*noise(n+4);
+ const beats=noise(n+11)>.62?3:2;
+ const duration=(beats===3?1.54:1.23)*(.92+.19*noise(n+7));
+ const halfBeat=duration/(beats*2);
+ const power=ease(age/.18)*ease((duration+.09-age)/.36);
+ // Each half beat accelerates the fish. The response peaks early then
+ // decays into a glide. The current carries it back between bouts.
+ let travel=0;
+ for(let j=0;j<beats*2;j++){
+  const u=clamp((age-(j+.32)*halfBeat)/1.34,0,1);
+  travel+=1-(1-u)**4*(1+4*u)
+ }
+ travel/=beats*2;
+ const coast=age-duration;
+ const brake=ease((coast-.22)/.35)*ease((1.28-coast)/.71);
+ const drift=ease((coast-1.18)/(interval-duration-1.18));
+ const distance=i=>(.66+.34*noise(i+4))*(bottom?.78:tall?.87:1);
+ const advance=distance(n)*(travel-.5)-.5*(distance(n)+distance(n+1))*drift;
+ const climb=noise(n+6)-noise(n+5);
+ const level=mix(noise(n+5),noise(n+6),travel)-.5+.032*math.sin(.86*clock+seed);
+ const turn=mix(noise(n+1),noise(n+2),travel)-.5;
+ const reach=ease(age/.32)*ease((.97-coast)/1.14);
+ const peck=grazer?ease((drift-.20)/.22)*ease((.77-drift)/.24)*noise(n+8):0;
+ // Pectorals tuck during propulsion, open to brake and make short
+ // corrective strokes in the current. Slower recovery than power stroke.
+ const flutter=clock*(small?7.2:bottom?4.7:5.65)+seed+1.07*math.sin(clock*1.31+seed)+.48*math.sin(clock*2.1);
+ const stroke=flutter+.42*math.sin(flutter-.8);
+ const trim=.54+.46*ease(.47+.42*math.sin(clock*2.05+seed)+.23*math.sin(clock*3.53));
+ const effort=clamp(trim*(1-.53*reach)+brake*.5,.27,1);
+ const thrust=typeof kick==='number'?kick:kick.thrust;
+ const surge=typeof kick==='number'?kick:kick.surge;
+ const drive=math.min(1,strength*power+thrust);
+ // Finish on a whole cycle so an overlapping tap can cross the
+ // boundary between two bouts without reversing the tail in one frame.
+ const cycles=interval*beats/duration;
+ const correction=(math.round(cycles)-cycles)*ease(coast/(interval-duration));
+ const phase=tau*(age*beats/duration+correction)+seed+.16*math.sin(3*clock);
+ const rest=clock*3.32+seed+.39*math.sin(clock*1.7);
+ const bearing=.115+.19*turn+.045*reach;
+ const depth=1+.026*turn;
+ const pitch=.105*climb*reach+.078*peck-.044*thrust+.009*math.sin(rest*.39);
+ return {drive,phase,rest,stroke,effort,brake,bearing,depth,pitch,peck,level,advance,surge,travel,age,duration}
 }
-function articulate(r,t,kick,stroke){
- const {mesh,spine,w,h,border,seed,small,longFin,bottom,tall,eel,root}=r;
- // Hold station in a gentle current. Tail beats come in short bouts.
+function pose(r,t,kick){
+ if(r.lastTime===t&&r.lastKick===kick)return r.motion;
+ const motion=bout(r,t,kick);
+ return articulate(r,t,kick,motion.stroke,motion)
+}
+function articulate(r,t,kick,stroke,motion=bout(r,t,kick)){
+ const {mesh,spine,edges,w,h,border,seed,small,longFin,bottom,tall,eel,root}=r;
+ const {drive,phase,rest,bearing,effort,brake}=motion;
  const clock=t*r.pace;
- const cycle=clock*1.15+seed+.42*math.sin(clock*.69+seed)+.20*math.sin(clock*.31);
- const drive=math.min(1,.73*ease((math.sin(cycle)-.03)/.93)+kick);
- const cadence=small?10.1:longFin?6.1:bottom?6.6:7.5;
- const phase=clock*cadence+seed-1.25*math.cos(cycle)+.24*math.sin(clock*1.8);
- const breath=math.sin(t*(small?6.4:4.3)+seed+.22*math.sin(clock));
-
- const bearing=.095+.058*math.sin(clock*.49+seed)+.025*math.sin(cycle);
- const amplitude=(tall?.75:bottom&&!eel?.83:1)*(.24+.55*drive);
+ const breathPhase=t*(small?6.4:4.3)+seed+.30*math.sin(clock*1.17);
+ const breath=math.sin(breathPhase),jaw=math.sin(breathPhase+.86);
+ const amplitude=tall?.71:bottom&&!eel?.84:1;
+ const active=.66*drive,idle=(.075+.074*effort)*(1-drive);
+ const sweep=.004+.007*drive;
+ const finBeat=.48+.52*effort;
  // Integrate constant-length joints from head to tail. Angle changes travel
  // backwards along the spine, with a stronger stroke behind the peduncle.
  let x=1,z=0;
@@ -720,8 +776,15 @@ function articulate(r,t,kick,stroke){
   // Keep the skull rigid. The bend starts behind the gills and reaches
   // maximum amplitude at the base of the tail, with a lag at the tips.
   const power=eel?(.14+.77*s):ease((.68-u)/(.68-root))*(.58+.42*s);
-  const yaw=bearing+amplitude*power*math.sin(phase-s*(eel?8.7:5.4));
+  const lag=s*(eel?8.7:longFin?5.8:5.15);
+  const yaw=bearing+amplitude*power*(active*math.sin(phase-lag)+idle*math.sin(rest-lag*.77));
   const co=math.cos(yaw),si=math.sin(yaw);
+  // All the vertices of one fin ray share its wave phase.
+  const tipLag=5.15-2*u;
+  edges[idx]=math.sin(rest+u*6);
+  edges[idx+1]=(longFin?.053:.026)*(.48*math.cos(rest-tipLag*.77)+1.12*drive*math.cos(phase-tipLag));
+  edges[idx+2]=sweep*(drive*math.sin(phase-tipLag)+.45*math.sin(rest-tipLag));
+  edges[idx+3]=.29+.35*drive-.19*brake-.19*math.cos(.5*stroke+4*u);
   spine[idx]=x;spine[idx+1]=z;spine[idx+2]=co;spine[idx+3]=si;
   x-=co/cols;z-=si/cols
  }
@@ -729,17 +792,14 @@ function articulate(r,t,kick,stroke){
  r.picture.data.fill(0);
  for(let j=0;j<mesh.length;j++){
   const p=mesh[j],idx=(j%(cols+1))*4;
-  const ventral=p.lower?math.sin(stroke-1.15-2*p.lower):0;
-  const fold=p.dorsal?.5-.5*math.cos(.5*stroke+4*p.u):0;
-  const edge=math.sin(phase*.63+p.u*6)*p.rays*p.caudal;
-  const tailPhase=phase-5.4+2*p.u;
-  const fan=p.caudal*(longFin?.054:.028)*(1+.6*drive)*math.cos(tailPhase);
+  const ventral=p.lower?finBeat*math.sin(stroke-1.15-2*p.lower):0;
+  const fold=edges[idx+3],edge=p.rays*p.caudal*edges[idx],fan=p.caudal*edges[idx+1];
   const side=spine[idx+1]-az,arc=spine[idx]-ax+.775;
-  const height=(p.v-.5)*(1+fan)+.009*breath*p.mouth+.009*edge
+  const height=(p.v-.5)*(1+fan)+.012*jaw*p.mouth+.009*edge
     +p.lower*(.16*ventral-.12)+p.dorsal*(.25*fold-.065);
-  p.x=border+w*(arc-p.depth*spine[idx+3]-.004*breath*p.gill+.004*edge)
+  p.x=border+w*(arc-p.depth*spine[idx+3]-.005*breath*p.gill+.004*edge)
     +h*(p.lower*.36*ventral-p.dorsal*.29*fold);
-  p.y=border+h*(.5+height)+w*(.14*side+.004*p.caudal*math.sin(tailPhase));
+  p.y=border+h*(.5+height)+w*(.126*side+p.caudal*edges[idx+2]);
   p.light=1+.10*(spine[idx+3]-bearing)+.052*breath*p.gill+.045*edge+p.lower*.46*ventral-p.dorsal*.42*fold;
  }
  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
@@ -747,8 +807,8 @@ function articulate(r,t,kick,stroke){
   triangle(r,mesh[a],mesh[a+1],mesh[b]);triangle(r,mesh[b],mesh[a+1],mesh[b+1])
  }
  r.ctx.putImageData(r.picture,0,0);
- paddle(r,stroke,drive);
- r.lastTime=t;r.lastKick=kick;r.cycle=cycle;return cycle
+ paddle(r,stroke,motion);
+ r.lastTime=t;r.lastKick=kick;r.motion=motion;return motion
 }
 let staticOnly=false;
 function swim(c,l,img,data,i,t,kick=0,focus=l.heroFish,angle=0){
@@ -766,20 +826,16 @@ function renderPose(c,l,img,data,i,t,kick,focus,angle){
   if(rigs.size===2)rigs.delete(rigs.keys().next().value);
   rigs.set(f,buildRig(f,img[f.photo]||img.sprite||img))
  }
- const r=rigs.get(f),cycle=pose(r,t,kick);
- const clock=t*r.pace,level=.66*math.sin(.61*clock+r.seed)+.34*math.sin(.93*clock);
- // Keep the fish at a constant viewing distance. A small correction follows
- // each stroke. A tap adds a short forward impulse, then it settles.
- const size=clamp(.51+.079*math.log2(f.cm),.58,.86);
+ const r=rigs.get(f),m=pose(r,t,kick);
+ const size=clamp(.51+.079*math.log2(f.cm),.58,.86)*m.depth;
  const w=base.w*size,h=base.h*size;
- const run=math.min(w*.038,(focus.w-w)*.24);
- const x=focus.x+focus.w*.5+run*(.43*math.sin(.57*clock+r.seed)-.31*math.cos(cycle-.6)+kick);
+ const run=math.min(w*.143,(focus.w-w)*.74);
+ const x=focus.x+focus.w*.5+run*(m.advance+.30*m.surge);
  const room=math.min(base.w*.13,(focus.h-h)*.34);
- const peck=r.grazer?ease((math.sin(clock*.82+r.seed)-.68)/.32):0;
- const y=base.y+base.h*.5+room*((r.bottom?.78:r.high?-.72:0)+(r.high||r.bottom?.21:.36)*level+.16*peck-.21*kick);
+ const y=base.y+base.h*.5+room*((r.bottom?.78:r.high?-.72:0)+(r.high||r.bottom?.34:.76)*m.level+.12*m.peck-.12*m.surge);
  const pad=w*r.border/r.w;
  c.save();c.beginPath();c.rect(0,0,l.wide?l.sheetX:l.w,l.wide?l.h:l.titleY);c.clip();
- c.translate(x,y);c.rotate(angle+.026*math.cos(.61*clock+r.seed)+.009*math.sin(cycle)-.046*kick+.085*peck);
+ c.translate(x,y);c.rotate(angle+m.pitch);
  if(f.id==='upside-down-catfish')c.scale(1,-1);
  c.drawImage(r.canvas,-w/2-pad,-h/2-pad,w+2*pad,h+2*pad);c.restore()
 }
@@ -934,7 +990,10 @@ const swimmer=document.getElementById('swimmer'),swimContext=swimmer.getContext(
 let swimFrame=0,swimTime=0,swimLast=null,kickStart=-10;
 function kickLevel(){
  const dt=swimTime-kickStart;
- return dt>=1?0:Math.sin(Math.PI*dt)*Math.exp(-2.7*dt)*2.6
+ if(dt>=1)return 0;
+ // The tail reacts first. The center of mass follows and settles smoothly.
+ const ramp=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)};
+ return {thrust:ramp(dt/.105)*ramp((.48-dt)/.34),surge:ramp(dt/.34)*ramp((1-dt)/.64)}
 }
 function drawPose(){
  const ratio=swimmer.width/(canvas.width/dpr);

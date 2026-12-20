@@ -88,7 +88,7 @@ async function start({storage=local,deny=false,reduce=false,failArt=false,naviga
   }}};
  const imagesByKey=Object.fromEntries(artIds.map((key,i)=>[key.slice(4),images[i]]));
  const v=vm.createContext(context);let code=scriptMatches.filter(m=>!m[1].includes('id=')).map(m=>m[2]);assert.equal(code.length,2);
- if(rigTest)code[0]=code[0].replace("root.LensRenderer={","root.LensRenderer={buildRig,articulate,");
+ if(rigTest)code[0]=code[0].replace("root.LensRenderer={","root.LensRenderer={buildRig,articulate,bout,");
  vm.runInContext(code[0],v);vm.runInContext(code[1],v);await new Promise(r=>setImmediate(r));
  function step(ms=17){now+=ms;const list=[...frames.keys()];for(const id of list){const fn=frames.get(id);if(fn){frames.delete(id);fn(now)}}}
  function flush(){
