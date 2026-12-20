@@ -10,7 +10,7 @@ assert(!/<(?:nav|header|footer)\b/i.test(file));assert(!/https?:\/\//.test(file.
 for(const m of file.matchAll(/@font-face\{font-family:([^;]+);src:url\("data:font\/ttf;base64,([^"]+)/g)){
  GlobalFonts.register(Buffer.from(m[2],'base64'),m[1])
 }
-const local=new Map();
+const local=new Map(),decoded=new Map();
 class El{
  constructor(doc,tag='div'){this.doc=doc;this.tag=tag;this.events={};this.style={setProperty(k,v){this[k]=v},removeProperty(k){delete this[k]}};this.attrs={};this.children=[];this.hidden=false;this.value='';this.textContent='';this.dataset={};this.scrollTop=0;this.scrollLeft=0;this.inert=false;this.disabled=false;const classes=new Set();this.classList={add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x)}}
  get textContent(){return this.children?.length?this.children.map(c=>c.textContent).join(''):this._text||''}
@@ -25,8 +25,8 @@ class El{
 }
 async function start({storage=local,deny=false,reduce=false,failArt=false,navigation=false}={}){
  let now=1,request=0,frames=new Map,doc=new El(null,'document'),win=new El(doc,'window');doc.doc=doc;doc.activeElement=null;
- let ids=['app','screen','hits','hero-gesture','profile','fallback','fallback-next','fallback-prev','catalog-view','group-view','group-list','group-back','active-group','search-clear','notice','notice-text','undo','recent-searches','recent-list','clear-recent','fallback-name','fallback-origin','fallback-bio','gear','manager','scrim','fish-search','fish-results','manager-status','pages','fish-strip','tray-prev','tray-next','rail-thumb','rail-track','fish-group','group-reset','empty','empty-add'];
- let elements=Object.fromEntries(ids.map(x=>[x,new El(doc)]));for(let id of ['fallback','manager','scrim','pages','empty','notice','undo','recent-searches'])elements[id].hidden=true;
+ let ids=['boot','steps','prior','after','reading','preview','peek-art','peek-text','keep-fish','return-list','app','screen','hits','hero-gesture','profile','fallback','fallback-next','fallback-prev','catalog-view','group-view','group-list','group-back','active-group','search-clear','notice','notice-text','undo','recent-searches','recent-list','clear-recent','fallback-name','fallback-origin','fallback-bio','gear','manager','scrim','fish-search','fish-results','manager-status','pages','fish-strip','tray-prev','tray-next','rail-thumb','rail-track','fish-group','group-reset','empty','empty-add'];
+ let elements=Object.fromEntries(ids.map(x=>[x,new El(doc)]));for(let id of ['preview','fallback','manager','scrim','pages','empty','notice','undo','recent-searches'])elements[id].hidden=true;
  let app=elements.app,screen=elements.screen;app.clientWidth=390;app.clientHeight=708;let canvas=createCanvas(390,708);
  Object.defineProperties(screen,{width:{get:()=>canvas.width,set:v=>canvas.width=v},height:{get:()=>canvas.height,set:v=>canvas.height=v}});
  screen.getContext=(...a)=>canvas.getContext(...a);
@@ -74,12 +74,18 @@ async function start({storage=local,deny=false,reduce=false,failArt=false,naviga
  // The canvas decoder needs a file extension for the embedded image formats.
  const temp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'aquarium-test-'));
  try{for(const id of artIds){
+  if(decoded.has(id)){images.push(decoded.get(id));continue}
   const bytes=Buffer.from(elements[id].textContent.split(',')[1],'base64');
   const name=path.join(temp,images.length+(id==='art-sprite'?'.png':'.webp'));
   fs.writeFileSync(name,bytes);
-  images.push(await loadImage(name))
+  const image=await loadImage(name);decoded.set(id,image);images.push(image)
  }}finally{fs.rmSync(temp,{recursive:true,force:true})}
- context.Image=function(){const im=images.shift();assert(im);Object.defineProperty(im,'src',{configurable:true,set(){queueMicrotask(()=>failArt?im.onerror(new Error("test fallback")):im.onload())}});return im};
+ context.Image=function(){
+  return {set src(data){
+   const id=artIds.find(k=>elements[k].textContent.trim()===data);
+   const source=images[artIds.indexOf(id)];assert(source);
+   queueMicrotask(()=>failArt===true||failArt===id?this.onerror(new Error('test fallback')):this.onload({target:source}))
+  }}};
  const imagesByKey=Object.fromEntries(artIds.map((key,i)=>[key.slice(4),images[i]]));
  const v=vm.createContext(context);let code=scriptMatches.filter(m=>!m[1].includes('id=')).map(m=>m[2]);assert.equal(code.length,2);vm.runInContext(code[0],v);vm.runInContext(code[1],v);await new Promise(r=>setImmediate(r));
  function step(ms=17){now+=ms;const list=[...frames.keys()];for(const id of list){const fn=frames.get(id);if(fn){frames.delete(id);fn(now)}}}

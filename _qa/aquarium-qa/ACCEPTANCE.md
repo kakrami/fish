@@ -51,3 +51,13 @@ Run against the same hash. Mark each pass, fail or unverified with the device, O
 | D8 | After a scoped lookup, recall it, clear recent searches, close and reload. | Recall restores the same scope. Cleared history stays cleared. Collection remains intact. |
 
 A passing script run alone does not establish phone readiness. Resolve in-scope failures and rerun the affected flow and baseline on the final artifact. Record new reproduction steps here and add an independent test where feasible.
+
+## Catalog and reading update
+
+The Fish button replaces the gear. The first eight entries seed a new tank. Saved IDs and their order take precedence. Selected starts collapsed in a mixed, unfiltered catalog with more than four selected fish. Search and Groups expose matching selected fish.
+
+- Search for Oscar. Open the picture or name, then use Back. Preserve the query and position without adding a fish. Add explicitly, then choose the same name to jump to the saved fish. Ensure the origin line stays identical, including when a scientific alias matches.
+- Search South American cichlid. Include Oscar and exclude Flowerhorn and Salvini. Check natural terms, such as bottom feeders and bright yellow.
+- Check small landscape phones with the one-row tray. Profile text can scroll within the pane at large type sizes. Confirm arrows, swipe, keyboard focus, the Fish control and the complete bio remain usable.
+- Observe a complete swim cycle and both turns. Check the belly-up posture, midwater Cory, fin beats and orientation. With reduced motion the pose is static. Size is a compressed visual indication, with estimated adult length in cm for comparison.
+- Throttle the file. The first profile can render before other sheets arrive. Fail a single sheet, then all artwork. Verify controls still work in the first case and fallback navigation works in the second.

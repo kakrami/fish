@@ -42,7 +42,7 @@ async function check(){
  assert.equal(history.state.depth,1);
  console.log('PASS  Legacy recents load and group search resets within picker');
  const head=results.children[0].children[0];
- results.scrollTop=0;click(head);
+ results.scrollTop=0;assert.equal(head.attrs['aria-expanded'],'false');click(head);assert(!a.row('yellow-lab').hidden);click(head);
  assert.equal(head.attrs['aria-expanded'],'false');
  assert(a.row('yellow-lab').hidden);
  click(head);assert(!a.row('yellow-lab').hidden);

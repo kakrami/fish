@@ -80,7 +80,7 @@ module.exports=async function baseline(){
  }
  for(const q of ['goldfish','xxzz','no such fish','L048','qwerty'])assert.equal(a.search(q).length,0,q);
  assert.equal(a.search('tetras').length,13);assert.equal(a.search('peacocks').length,9);assert.equal(a.search('mbuna').length,21);assert.equal(a.search('Malawi haps').length,12);
- a.search('Haplochromis nyererei');assert.equal(a.row('nyererei').children[1].children[1].textContent,'Haplochromis nyererei');
+ a.search('Haplochromis nyererei');assert.equal(a.row('nyererei').children[1].children[2].textContent,'Haplochromis nyererei');
  a.search('');assert.equal(a.row('nyererei').children[1].children[1].textContent,fish.find(f=>f.id==='nyererei').detailOrigin);
  input.focus();a.search('yelow lab');input.emit('keydown',{key:'ArrowDown'});assert.equal(a.doc.activeElement,a.row('yellow-lab').children[2]);a.doc.emit('keydown',{key:'ArrowUp'});assert.equal(a.doc.activeElement,input);
  a.search('peacok dragon');input.emit('keydown',{key:'Enter'});assert.equal(a.elements['fish-strip'].children.length,8);
@@ -106,7 +106,7 @@ module.exports=async function baseline(){
   const rows=a.search(q);assert(rows.length>1,q);verifyMenu(a,rows.filter(r=>r.className.includes('added')).length,rows.length)
  }
  assert.equal(a.search('mbu').length,21);assert.equal(a.search('yelo lab')[0].dataset.id,'yellow-lab');
- a.search('blue');assert(a.row('blue-dolphin').children[1].children[1].textContent.includes('Malawi · Haps'));
+ a.search('blue');assert(a.row('blue-dolphin').children[1].children[1].textContent.includes('Lake Malawi'));
  assert(a.row('blue-dolphin').children[1].children[0].children.some(el=>el.tag==='mark'));
  let blueHits=a.search('blue').length;const scope=a.elements['fish-results'].children.find(h=>h.tag==='h2'&&h.textContent==='Malawi · Peacocks').children[0];
  scope.emit('click');assert.equal(input.value,'blue');assert.equal(picker.value,'Malawi · Peacocks');assert.equal(a.search('blue').length,2);
@@ -123,7 +123,7 @@ module.exports=async function baseline(){
  a.close();a.open();input.focus();input.emit('focus');assert(!a.elements['recent-searches'].hidden);a.elements['recent-list'].children[0].emit('click');assert.equal(input.value,'yellow lab');
  clear.emit('click');a.elements['clear-recent'].emit('click');assert(a.elements['recent-searches'].hidden);assert(!local.has('aquarium.queries.v1'));
  console.log('PASS: every category typed, headings and context, drill down, clear scope, safe Search, explicit changes, Undo, consecutive searches, recent recall/clear.');
- const mixed=a.search('peacock');assert(mixed.length>2);verifyMenu(a,2,mixed.length);
+ const mixed=a.search('peacock');assert(mixed.length>2);verifyMenu(a,1,mixed.length);
  a.search('');a.elements['fish-results'].scrollTop=412;
  a.click('nyererei');assert.equal(a.elements['fish-results'].scrollTop,412);
  assert.equal(verifyMenu(a,9)[8].dataset.id,'nyererei');

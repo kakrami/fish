@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "node test_catalog_app.cjs ../index.html && node aquarium-qa/interaction.cjs ../index.html && node aquarium-qa/motion.cjs ../index.html && node aquarium-qa/species.cjs ../index.html"
+    "test": "node test_catalog_app.cjs ../index.html && node aquarium-qa/interaction.cjs ../index.html && node aquarium-qa/motion.cjs ../index.html && node aquarium-qa/species.cjs ../index.html && node aquarium-qa/catalog.cjs ../index.html"
   },
   "devDependencies": {
     "@napi-rs/canvas": "0.1.100"
