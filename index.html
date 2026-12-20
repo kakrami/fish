@@ -372,6 +372,240 @@ function drawFish(c,img,data,i,r,alpha=1,angle=0,shadow=false){
 const rigs=new Map(),cols=40,rows=20;
 const math=Math;
 const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)};
+// Measurements in percent of each cropped illustration. Pectoral joint x/y,
+// ray length, lower fin hinge y, left boundary, dorsal insertion y.
+// Zero length means the pectoral already projects outside the body outline.
+const landmarks={
+ 'yellow-lab':[74,60,18,76,46,14],
+ 'yellowtail-acei':[74,60,17,76,47,16,16,47,14],
+ 'red-zebra':[72,61,19,80,43,16,8,37],
+ 'angelfish':[73,53,15,61,57,23],
+ 'chili-rasbora':[70,62,13,80,44,32],
+ 'sterbai-cory':[72,76,0,77,57,27],
+ 'electric-blue-hap':[72,61,18,86,45,18,14,46],
+ 'dragon-blood':[71,62,18,76,46,17,10,38],
+ 'maingano':[74,60,18,79,46,17,16,35],
+ 'johannii':[74,58,17,77,47,18,12,37],
+ 'demasoni':[73,57,18,78,46,18,20,40],
+ 'saulosi':[73,58,18,78,46,18,19,45],
+ 'afra':[75,58,18,77,46,18,23,41],
+ 'cobalt-zebra':[73,58,18,76,46,18,14,44],
+ 'auratus':[74,58,18,79,45,18,21,40],
+ 'rusty':[74,58,19,79,46,18,21,40],
+ 'bumblebee':[73,58,18,80,46,18,21,44],
+ 'red-empress':[73,59,18,80,46,19,18,41],
+ 'venustus':[70,59,19,79,46,18,24,41],
+ 'livingstonii':[68,58,19,79,45,17,34,42],
+ 'taiwan-reef':[72,58,20,78,47,19,16,41],
+ 'sunshine-peacock':[72,58,17,78,46,19],
+ 'ngara-flametail':[72,59,19,78,45,19,23,39],
+ 'sulfur-head':[74,58,19,77,45,18,24,39],
+ 'malawi-eyebiter':[68,56,18,77,45,19,20,42],
+ 'fossorochromis':[66,57,18,76,42,19,19,39],
+ 'frontosa':[71,54,18,71,42,18,28,45],
+ 'tropheus-duboisi':[72,58,19,78,46,19,24,45],
+ 'leleupi':[73,56,18,75,43,19,13,40],
+ 'brichardi':[79,51,16,64,43,20,19,41],
+ 'marlieri':[75,55,18,70,47,18,27,38],
+ 'multifasciatus':[73,57,18,74,49,20,24,39],
+ 'synodontis':[74,67,0,69,56,33],
+ 'oscar':[72,55,17,80,46,19,48,39,1],
+ 'green-terror':[72,57,18,77,44,18,27,42],
+ 'betta':[80,48,10,62,72,25,18,66,16],
+ 'neon-tetra':[78,68,12,87,47,29],
+ 'guppy':[79,48,11,55,53,24],
+ 'ob-peacock':[66,58,16,79,45,19],
+ 'discus':[72,54,16,79,49,16],
+ 'bristlenose':[71,68,0,70,51,33],
+ 'corydoras':[76,72,0,78,63,26],
+ 'clown-loach':[76,65,0,69,59,26],
+ 'zebra-danio':[79,64,11,77,50,22],
+ 'nyererei':[72,55,18,79,43,18,9,42],
+ 'hongi-red-top':[72,57,18,74,45,19,14,43],
+ 'fuelleborni':[71,57,20,73,40,19,35,35],
+ 'chipokae':[74,56,16,76,45,20,6,44],
+ 'elongatus-mpanga':[72,55,18,74,45,20,22,35],
+ 'powder-blue-mbuna':[74,56,18,74,46,20,25,40],
+ 'aurora-cichlid':[72,54,17,74,45,20,14,45],
+ 'chisumulu-lab':[73,55,18,75,46,20,21,43],
+ 'ice-blue-zebra':[72,55,18,76,45,19,20,39],
+ 'eureka-red-peacock':[72,55,18,74,43,19,24,38],
+ 'german-red-peacock':[73,56,20,76,44,19,22,37],
+ 'blue-neon-peacock':[72,55,18,73,45,20,26,36],
+ 'mbenji-blue-peacock':[72,56,19,74,46,20,23,40],
+ 'red-fin-kadango':[73,56,20,75,46,20,21,42],
+ 'polystigma':[71,55,19,76,43,19,14,42],
+ 'yellow-blaze-hap':[72,55,19,74,44,19,10,33],
+ 'star-sapphire':[74,59,18,76,46,19,15,37],
+ 'golden-julie':[74,60,15,78,47,24],
+ 'masked-julie':[74,57,17,74,47,23,21,42],
+ 'five-bar-cichlid':[73,56,18,75,47,18,20,43],
+ 'black-calvus':[72,56,17,74,52,18,17,47],
+ 'bemba-orange':[73,61,18,76,48,19,25,39],
+ 'kaiser-ikola':[73,57,16,74,47,20,27,34],
+ 'caudopunctatus':[73,54,17,69,48,21,13,38],
+ 'similis-shell-dweller':[74,54,17,72,50,20,19,34],
+ 'sardine-cichlid':[75,58,16,74,51,22],
+ 'gold-ocellatus':[73,56,16,71,46,21],
+ 'daffodil-cichlid':[79,52,16,67,54,21],
+ 'gold-head-comp':[67,57,16,75,47,21,25,44],
+ 'zebra-obliquidens':[70,56,17,71,47,20,17,35],
+ 'thick-skin-hap':[69,56,17,72,45,19,20,33],
+ 'kribensis':[74,55,16,70,48,22],
+ 'blood-red-jewel':[73,59,17,81,52,20],
+ 'german-blue-ram':[72,54,16,73,46,22],
+ 'bolivian-ram':[71,54,16,72,43,22],
+ 'cockatoo-apisto':[76,54,16,71,47,23],
+ 'agassizs-apisto':[75,53,15,71,52,23],
+ 'firemouth':[70,56,17,77,47,21,31,42],
+ 'convict-cichlid':[71,54,18,74,48,20,23,41],
+ 'jack-dempsey':[70,57,18,76,48,20,24,41],
+ 'electric-blue-acara':[72,55,17,79,46,19,21,46],
+ 'green-severum':[72,57,17,80,50,19,23,43],
+ 'blood-parrot':[70,59,19,81,48,19,41,54],
+ 'flowerhorn':[69,55,17,84,43,21,17,42],
+ 'red-devil':[70,58,19,81,46,19,32,52],
+ 'sveni-eartheater':[72,56,17,74,45,19,19,41],
+ 'chocolate-cichlid':[72,55,20,78,49,19,35,46],
+ 'salvini-cichlid':[71,56,18,79,48,19,26,41],
+ 'texas-cichlid':[71,56,18,78,48,20,23,41],
+ 'cardinal-tetra':[78,68,12,81,46,28],
+ 'black-neon-tetra':[78,68,12,83,46,28],
+ 'green-neon-tetra':[78,68,12,83,47,30],
+ 'rummy-nose-tetra':[77,67,12,80,45,30],
+ 'ember-tetra':[78,65,12,77,49,26],
+ 'lemon-tetra':[77,64,13,79,55,23],
+ 'black-skirt-tetra':[78,60,13,73,58,25],
+ 'serpae-tetra':[77,65,12,81,49,26],
+ 'congo-tetra':[81,54,13,70,48,26],
+ 'buenos-aires-tetra':[78,64,12,82,49,26],
+ 'glowlight-tetra':[78,67,12,79,49,26],
+ 'bleeding-heart-tetra':[78,66,12,81,47,26],
+ 'harlequin-rasbora':[77,65,12,80,45,27,-14,51,18],
+ 'blue-dolphin':[71,56,18,79,46,19,14,45],
+ 'celestial-pearl-danio':[78,64,12,81,48,27],
+ 'white-cloud-minnow':[78,64,12,77,50,26],
+ 'endlers-livebearer':[79,62,12,75,48,29],
+ 'red-wagtail-platy':[76,61,14,84,50,30,12,44],
+ 'black-molly':[78,57,14,78,51,25],
+ 'swordtail':[81,53,13,65,49,28],
+ 'sailfin-molly':[76,63,14,82,38,35],
+ 'dwarf-gourami':[77,52,16,61,39,22],
+ 'honey-gourami':[79,48,15,60,48,21],
+ 'pearl-gourami':[78,49,15,58,39,22],
+ 'three-spot-gourami':[75,51,16,61,40,22,11,41],
+ 'boesemani-rainbowfish':[77,60,15,83,58,21],
+ 'neon-rainbowfish':[77,54,15,80,57,22],
+ 'red-rainbowfish':[77,55,15,81,59,22,16,42],
+ 'tiger-barb':[76,60,15,80,40,29],
+ 'cherry-barb':[78,64,13,81,46,26],
+ 'rosy-barb':[78,63,13,80,43,25],
+ 'denison-barb':[79,66,13,81,43,28],
+ 'panda-cory':[71,76,0,80,55,32],
+ 'peppered-cory':[73,74,0,79,56,29],
+ 'kenyi':[73,57,17,76,44,18],
+ 'pygmy-cory':[75,74,0,77,61,32],
+ 'zebra-pleco':[78,74,0,79,58,39],
+ 'gold-nugget-pleco':[75,75,0,78,55,43],
+ 'clown-pleco':[78,71,0,75,58,41],
+ 'otocinclus':[77,65,14,76,48,30],
+ 'cuckoo-catfish':[75,70,0,74,57,34],
+ 'pictus-catfish':[71,66,0,70,56,32],
+ 'upside-down-catfish':[73,65,0,69,56,35],
+ 'redtail-catfish':[67,67,0,70,47,27],
+ 'kuhli-loach':[79,70,0,77,68,28],
+ 'yo-yo-loach':[74,69,0,72,58,31],
+ 'zebra-loach':[75,70,0,76,57,29],
+ 'rainbow-shark':[78,65,0,68,60,29]
+};
+// Lift a painted fin out once at load time. Bounds describe its trailing
+// edge relative to the joint, in hundredths of ray length. Continue the
+// scale pattern vertically beneath it so there is no stationary second fin.
+function liftFin(ctx,skin,w,h,x,y,len,top,base,offset=9){
+ const radius=math.ceil(len*1.3),side=radius*2;
+ const layer=document.createElement('canvas');layer.width=layer.height=side;
+ const c=layer.getContext('2d'),cut=c.createImageData(side,side);
+ const ox=math.round(x),oy=math.round(y),orig=skin.slice();
+ for(let i=0;i<radius;i++){
+  const u=i/len;
+  const middle=(offset*(1-u)+(base-top)*.5*u)*.01;
+  const half=((top+base)*.005*math.min(1,u*1.16)+.075*(1-u))*math.sqrt(math.max(0,1-((math.max(0,u-.78))/.34)**2));
+  if(half<=0)continue;
+  const lo=math.max(1,math.floor(oy+len*(middle-half-.12))-2),hi=math.min(h-2,math.ceil(oy+len*(middle+half+.06))+2);
+  const at=row=>4*(row*w+ox-i);
+  for(let j=lo;j<=hi;j++){
+   const p=at(j),q=4*((radius+j-oy)*side+radius-i);
+   const fade=ease(math.min((j-lo)/(.11*len),(hi-j)/(.095*len),(1.12-u)*4.6,u*13));
+   const v=(j-lo)/(hi-lo);
+   const above=at(math.max(0,lo-(j-lo)));
+   const adjacent=at(math.max(0,j-math.ceil(len*.85)));
+   const below=at(math.min(h-1,hi+math.round((hi-j)*.44)));
+   const blend=ease((v-.44)/.56)*orig[below+3]/255;
+   const detail=orig[p+1]-(orig[p+1-w*4]+orig[p+1+w*4])*.5;
+   for(let k=0;k<3;k++){
+    cut.data[q+k]=.46*orig[p+k]+.54*orig[at(oy)+k]+1.7*detail;
+    skin[p+k]=mix(orig[p+k],mix(mix(orig[above+k],orig[adjacent+k],.72*ease(v*2)),orig[below+k],blend),fade*(top>=30?.90:.54))
+   }
+   cut.data[q+3]=orig[p+3]*fade*ease((1-u)*7)*ease((half-math.abs((j-oy)/len-middle))/.09)
+  }
+ }
+ c.putImageData(cut,0,0);
+ return {layer,radius,offset:offset*.01,tilt:((base-top)*.5-offset)*.01,width:(top+base)*.01}
+}
+function pectoral(ctx,x,y,length){
+ const rgb=[0,0,0],samples=ctx.getImageData(Math.round(x)-5,Math.round(y)-5,10,10).data;
+ let weight=0;
+ for(let k=0;k<samples.length;k+=4){
+  const a=samples[k+3]/255;weight+=a;
+  for(let j=0;j<3;j++)rgb[j]+=a*samples[k+j]
+ }
+ const tint=(v,a)=>'rgba('+rgb.map(c=>Math.round(mix(c/Math.max(1,weight),v,.40))).join(',')+','+a+')';
+ return {length,shade:tint(16,.46),web:tint(130,.30),rim:tint(238,.25),rays:tint(255,.76)}
+}
+// Each ray pivots about the narrow fin base. The leading ray starts the
+// stroke, the outer membrane trails it and folds on the return stroke.
+function paddle(r,phase,drive){
+ const {joint,fin,ctx:c}=r;
+ if(!fin.length)return;
+ let x=0,y=0;
+ for(const [p,w] of joint){x+=p.x*w;y+=p.y*w}
+ const len=fin.length,fold=.5+.5*math.cos(phase),reach=1-.37*fold-.14*drive;
+ const spread=.43+.41*(1-fold)-.14*drive;
+ const angle=.05+.36*math.sin(phase)+.15*fold;
+ const rays=[];
+ for(let i=0;i<=12;i++){
+  const u=i/12,q=u-.5,a=angle+q*spread;
+  const lag=.23*math.cos(phase-u*.64)+.12*q;
+  const l=len*(1-.98*q*q-.10*u)*(1-.019*(i%2));
+  const base=q*len*.094;
+  rays.push({base,cx:-.54*l*reach*math.cos(a),cy:base+.53*l*math.sin(a),
+    x:-l*reach*math.cos(a-lag),y:base+l*math.sin(a-lag*.67)})
+ }
+ const first=rays[0],last=rays[12];
+ c.save();c.translate(x,y);
+ if(fin.paint){
+  const {layer,radius,tilt,offset,width}=fin.paint;
+  c.save();c.rotate(-angle+.085*math.cos(phase));
+  const scale=spread/width;
+  c.transform(reach,tilt*scale,0,scale,0,-offset*len*scale);
+  c.globalAlpha=.795;c.drawImage(layer,-radius,-radius);c.restore();
+  c.globalAlpha=.79
+ }
+ c.beginPath();c.moveTo(0,first.base);c.quadraticCurveTo(first.cx,first.cy,first.x,first.y);
+ for(let i=1;i<rays.length;i++)c.lineTo(rays[i].x,rays[i].y);
+ c.quadraticCurveTo(last.cx,last.cy,0,last.base);c.closePath();
+ const g=c.createLinearGradient(0,0,-len*reach,0);
+ g.addColorStop(0,fin.shade);g.addColorStop(.39,fin.web);g.addColorStop(.86,fin.rim);g.addColorStop(1,fin.web);
+ c.fillStyle=g;c.fill();
+ c.lineWidth=len*.007;c.strokeStyle=fin.shade;c.stroke();
+ for(let i=0;i<rays.length;i++){
+  const b=rays[i];
+  c.beginPath();c.moveTo(0,b.base);c.quadraticCurveTo(b.cx,b.cy,b.x,b.y);
+  c.strokeStyle=fin.shade;c.lineWidth=len*(i===0?.031:.015);c.stroke();
+  c.strokeStyle=fin.rays;c.lineWidth=len*(i===0?.021:.011);c.stroke()
+ }
+ c.restore()
+}
 function buildRig(f,source){
  const [sx,sy,sw,sh]=f.crop,aspect=sh/sw;
  const w=math.min(420,sw),h=math.round(w*aspect),border=math.ceil(.14*w);
@@ -379,6 +613,10 @@ function buildRig(f,source){
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
  ctx.drawImage(source,sx,sy,sw,sh,0,0,w,h);
  const texture=ctx.getImageData(0,0,w,h).data,picture=ctx.createImageData(canvas.width,canvas.height);
+ const [fx,fy,length,belly,left,ridge]=landmarks[f.id].map(n=>n*.01);
+ const fin=pectoral(ctx,fx*w,fy*h,length*w);
+ const bounds=landmarks[f.id].slice(6);
+ if(bounds.length)fin.paint=liftFin(ctx,texture,w,h,fx*w,fy*h,length*w,...bounds);
  const bottom=!['upside-down-catfish','pygmy-cory','pictus-catfish'].includes(f.id)&&/catfish|loach|pleco|cory|otocinclus|bristlenose|synodontis/i.test(f.group+' '+f.id);
  const longFin=/^(betta|guppy|sailfin-molly|endlers-livebearer)$/.test(f.id);
  const tall=/^(angelfish|discus|black-calvus)$/.test(f.id);
@@ -410,12 +648,18 @@ function buildRig(f,source){
   const zone=(x,y,rx,ry)=>math.max(0,1-((u-x)/rx)**2-((v-y)/ry)**2)**2;
   const gill=zone(pivot+.07,m+.045,.102,.222);
   const mouth=ease((u-.90)/.10)*ease((v-m+.07)/.16);
-  const fin=zone(pivot-.107,m+.135,.162,.18);
+  // The rays are pinned at their insertion line. Only the free
+  // portion of each projecting fin changes angle or folds.
+  const lower=math.max(0,v-belly)*ease((u-left+.025)/.06)*ease((fx+.105-u)/.09);
+  const dorsal=math.max(0,ridge+.38*math.max(0,.53-u)-v)*ease((u-.22)/.14)*ease((.78-u)/.14);
   const rays=ease((math.abs(v-m)-.20)/.24)*ease((.84-u)/.25);
-  mesh.push({u,v,tx:u*(w-1),ty:v*(h-1),depth,gill,mouth,fin,rays,
+  mesh.push({u,v,tx:u*(w-1),ty:v*(h-1),depth,gill,mouth,lower,dorsal,rays,
     caudal:ease((root+.06-u)/(root+.06)),x:0,y:0,light:1});
  }
- return {w,h,canvas,ctx,picture,texture,border,mesh,pace,high,grazer,aspect,bottom,longFin,tall,small,eel,seed,root,
+ const i=math.floor(fx*cols),j=math.floor(fy*rows),n=j*(cols+1)+i;
+ const a=fx*cols-i,b=fy*rows-j;
+ const joint=[[mesh[n],(1-a)*(1-b)],[mesh[n+1],a*(1-b)],[mesh[n+cols+1],(1-a)*b],[mesh[n+cols+2],a*b]];
+ return {w,h,canvas,ctx,picture,texture,border,mesh,pace,joint,fin,high,grazer,aspect,bottom,longFin,tall,small,eel,seed,root,
   spine:new Float64Array((cols+1)*4)}
 }
 // Rasterize a projected surface with bilinear sampling. Adjacent triangles
@@ -452,7 +696,11 @@ function triangle(r,a,b,c){
  }
 }
 function pose(r,t,kick){
+ const stroke=t*(r.small?8.4:r.bottom?4.6:6.1)*r.pace+r.seed+.52*math.sin(t*1.9+r.seed);
  if(r.lastTime===t&&r.lastKick===kick)return r.cycle;
+ return articulate(r,t,kick,stroke)
+}
+function articulate(r,t,kick,stroke){
  const {mesh,spine,w,h,border,seed,small,longFin,bottom,tall,eel,root}=r;
  // Hold station in a gentle current. Tail beats come in short bouts.
  const clock=t*r.pace;
@@ -461,7 +709,7 @@ function pose(r,t,kick){
  const cadence=small?10.1:longFin?6.1:bottom?6.6:7.5;
  const phase=clock*cadence+seed-1.25*math.cos(cycle)+.24*math.sin(clock*1.8);
  const breath=math.sin(t*(small?6.4:4.3)+seed+.22*math.sin(clock));
- const scull=math.sin(t*(4.9+.6*math.sin(seed))+seed+.44*math.sin(t*1.9));
+
  const bearing=.095+.058*math.sin(clock*.49+seed)+.025*math.sin(cycle);
  const amplitude=(tall?.75:bottom&&!eel?.83:1)*(.24+.55*drive);
  // Integrate constant-length joints from head to tail. Angle changes travel
@@ -481,21 +729,25 @@ function pose(r,t,kick){
  r.picture.data.fill(0);
  for(let j=0;j<mesh.length;j++){
   const p=mesh[j],idx=(j%(cols+1))*4;
-  const flap=scull*(1-.38*drive)*p.fin;
-  const edge=math.sin(phase*.63+p.u*6)*p.rays;
+  const ventral=p.lower?math.sin(stroke-1.15-2*p.lower):0;
+  const fold=p.dorsal?.5-.5*math.cos(.5*stroke+4*p.u):0;
+  const edge=math.sin(phase*.63+p.u*6)*p.rays*p.caudal;
   const tailPhase=phase-5.4+2*p.u;
   const fan=p.caudal*(longFin?.054:.028)*(1+.6*drive)*math.cos(tailPhase);
   const side=spine[idx+1]-az,arc=spine[idx]-ax+.775;
-  const height=(p.v-.5)*(1+fan)+.009*breath*p.mouth+.016*flap+.009*edge;
-  p.x=border+w*(arc-p.depth*spine[idx+3]+.012*flap-.004*breath*p.gill+.004*edge);
+  const height=(p.v-.5)*(1+fan)+.009*breath*p.mouth+.009*edge
+    +p.lower*(.16*ventral-.12)+p.dorsal*(.25*fold-.065);
+  p.x=border+w*(arc-p.depth*spine[idx+3]-.004*breath*p.gill+.004*edge)
+    +h*(p.lower*.36*ventral-p.dorsal*.29*fold);
   p.y=border+h*(.5+height)+w*(.14*side+.004*p.caudal*math.sin(tailPhase));
-  p.light=1+.10*(spine[idx+3]-bearing)+.052*breath*p.gill+.09*flap+.045*edge;
+  p.light=1+.10*(spine[idx+3]-bearing)+.052*breath*p.gill+.045*edge+p.lower*.46*ventral-p.dorsal*.42*fold;
  }
  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
   const a=j*(cols+1)+i,b=a+cols+1;
   triangle(r,mesh[a],mesh[a+1],mesh[b]);triangle(r,mesh[b],mesh[a+1],mesh[b+1])
  }
  r.ctx.putImageData(r.picture,0,0);
+ paddle(r,stroke,drive);
  r.lastTime=t;r.lastKick=kick;r.cycle=cycle;return cycle
 }
 let staticOnly=false;

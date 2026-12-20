@@ -15,6 +15,7 @@ The scripts run the supplied app in a simulated DOM and use @napi-rs/canvas to r
 - M1. The active fish changes shape while the profile and tray stay still. Tap the tank for a short burst. Swiping must continue to select only one profile. Cancel and interrupt swipes. Check that the selected species remains visible and that only one loop runs.
 - M2. Open and close the gear during an idle stroke. The pose must freeze and resume without a size jump. Hide and restore the tab. Enable reduced motion and confirm navigation works with no animation. The fixture allows exactly one pending idle swim callback while a fish is displayed. All transient callbacks still have to settle.
 - M3. Render four poses of each species and compare the tail area as a fraction of the body silhouette. Inspect the resulting motion on a narrow and a wide display. Confirm the head stays recognizable through a stroke and glide and that fins stay inside the tank. A changing silhouette alone cannot establish lifelike movement.
+- M4. Keep body time fixed and advance the fin stroke alone. Check for a stationary joint, a visible side-fin sweep where layered, and separate dorsal and lower silhouette changes. Inspect an Oscar and a Red Zebra at both ends of the stroke for duplicate fins or gaps.
 
 ## Acceptance criteria
 

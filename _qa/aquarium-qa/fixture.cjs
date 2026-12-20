@@ -23,7 +23,7 @@ class El{
  scrollTo({left}){this.scrollLeft=left;this.emit('scroll')}focus(){this.doc.activeElement=this}blur(){if(this.doc.activeElement===this)this.doc.activeElement=null}setPointerCapture(){}
  emit(e,props={}){for(let f of this.events[e]||[])f({target:this,preventDefault(){},...props})}
 }
-async function start({storage=local,deny=false,reduce=false,failArt=false,navigation=false}={}){
+async function start({storage=local,deny=false,reduce=false,failArt=false,navigation=false,rigTest=false}={}){
  let now=1,request=0,frames=new Map,doc=new El(null,'document'),win=new El(doc,'window');doc.doc=doc;doc.activeElement=null;
  let ids=['boot','steps','prior','after','reading','preview','peek-art','peek-text','keep-fish','return-list','app','screen','hits','hero-gesture','profile','fallback','fallback-next','fallback-prev','catalog-view','group-view','group-list','group-back','active-group','search-clear','notice','notice-text','undo','recent-searches','recent-list','clear-recent','fallback-name','fallback-origin','fallback-bio','gear','manager','scrim','fish-search','fish-results','manager-status','pages','fish-strip','tray-prev','tray-next','rail-thumb','rail-track','fish-group','group-reset','empty','empty-add'];
  let elements=Object.fromEntries(ids.map(x=>[x,new El(doc)]));for(let id of ['preview','fallback','manager','scrim','pages','empty','notice','undo','recent-searches'])elements[id].hidden=true;
@@ -87,7 +87,9 @@ async function start({storage=local,deny=false,reduce=false,failArt=false,naviga
    queueMicrotask(()=>failArt===true||failArt===id?this.onerror(new Error('test fallback')):this.onload({target:source}))
   }}};
  const imagesByKey=Object.fromEntries(artIds.map((key,i)=>[key.slice(4),images[i]]));
- const v=vm.createContext(context);let code=scriptMatches.filter(m=>!m[1].includes('id=')).map(m=>m[2]);assert.equal(code.length,2);vm.runInContext(code[0],v);vm.runInContext(code[1],v);await new Promise(r=>setImmediate(r));
+ const v=vm.createContext(context);let code=scriptMatches.filter(m=>!m[1].includes('id=')).map(m=>m[2]);assert.equal(code.length,2);
+ if(rigTest)code[0]=code[0].replace("root.LensRenderer={","root.LensRenderer={buildRig,articulate,");
+ vm.runInContext(code[0],v);vm.runInContext(code[1],v);await new Promise(r=>setImmediate(r));
  function step(ms=17){now+=ms;const list=[...frames.keys()];for(const id of list){const fn=frames.get(id);if(fn){frames.delete(id);fn(now)}}}
  function flush(){
   // Transitions must settle. Allow exactly one ongoing swim loop on a visible fish.
