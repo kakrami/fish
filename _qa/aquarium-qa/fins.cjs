@@ -22,11 +22,54 @@ function checkCut(R,r,f){
  assert(!Buffer.from(read(moved.layer)).equals(Buffer.from(old)),f.id+' ignored the original rays');
  assert(Buffer.from(copy).equals(Buffer.from(r.texture)),f.id+' retained a stationary copy of the fin')
 }
+// Signed area catches a folded or collapsed patch even when the overall
+// silhouette still passes. Cover both triangles of every cell, including
+// the transparent spaces between rays. No rasterization in this sweep.
+function checkGeometry(R,r,f){
+ const {mesh,w,h}=r;
+ const stride=mesh.findIndex(p=>p.v>0),cols=stride-1,rows=mesh.length/stride-1;
+ const scale=cols*rows/(w*h);
+ let min=Infinity,max=-Infinity;
+ function check(a,b,c){
+  const area=((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))*scale;
+  min=Math.min(min,area);max=Math.max(max,area)
+ }
+ for(let i=0;i<64;i++){
+  const t=i%32*.37,m=R.bout(r,t,i<32?0:1);
+  R.deform(r,t,m.stroke,m);
+  for(let j=0;j<rows;j++)for(let k=0;k<cols;k++){
+   const a=j*stride+k,b=a+stride;
+   check(mesh[a],mesh[a+1],mesh[b]);check(mesh[b+1],mesh[b],mesh[a+1])
+  }
+ }
+ assert(min>.25&&max<1.65,f.id+' mesh area ratios '+min+' to '+max);
+ if(f.id!=='angelfish')return;
+ // Nearest vertices to the common insertion and two separate lower tips.
+ const at=(u,v)=>mesh[Math.round(v*rows)*stride+Math.round(u*cols)];
+ const base=at(.80,.65),tips=[at(.60,.90),at(.625,.95)];
+ const travel=tips.map(()=>[]);
+ let shortest=1,longest=1;
+ for(let i=0;i<120;i++){
+  const t=i/12,m=R.bout(r,t,i<60?0:1);
+  R.deform(r,t,m.stroke,m);
+  tips.forEach((p,j)=>{
+   const ratio=Math.hypot(p.x-base.x,p.y-base.y)/Math.hypot((p.u-base.u)*w,(p.v-base.v)*h);
+   shortest=Math.min(shortest,ratio);longest=Math.max(longest,ratio);
+   travel[j].push(p.x-base.x)
+  });
+  const [a,b]=tips,gap=Math.hypot(a.x-b.x,a.y-b.y);
+  assert(gap>14&&gap<23&&a.x<b.x&&a.y<b.y,'Angelfish pelvic tips crossed or spread apart')
+ }
+ assert(shortest>.95&&longest<1.05,'Angelfish pelvic rays changed length');
+ for(const x of travel)assert(Math.max(...x)-Math.min(...x)>w*.025,'Frozen Angelfish pelvic ray');
+ console.log('PASS Angelfish paired tips, 120 poses, length ratios',shortest.toFixed(3),longest.toFixed(3))
+}
 (async()=>{
  const {renderer:R,imagesByKey:img}=await start({rigTest:true});
  let layered=0,projecting=0;
  for(const f of fish){
   const r=R.buildRig(f,img[f.photo]);
+  checkGeometry(R,r,f);
   if(r.fin.length)checkCut(R,r,f);
   const center=()=>r.joint.reduce(([x,y],[p,w])=>[x+p.x*w,y+p.y*w],[0,0]);
   function sample(phase){
@@ -69,5 +112,6 @@ function checkCut(R,r,f){
   assert(upper>4,f.id+' dorsal fin stayed still');
   assert(lower>4,f.id+' lower fin stayed still')
  }
+ console.log('PASS 64 normal and accelerated poses per species with no compressed, stretched or inverted triangles outside the area limits');
  console.log('PASS independent fin strokes on',fish.length,'species,',layered,'single-source side fins and',projecting,'projecting pectorals')
 })().catch(e=>{console.error(e);process.exitCode=1})

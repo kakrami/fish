@@ -637,6 +637,14 @@ function paddle(r,phase,{drive,effort,brake}){
  c.drawImage(fin.layer,fin.dx,fin.dy);
  c.restore()
 }
+// Pelvic socket (x,y) and backwards reach, as fractions of the crop.
+// These paired fins extend well behind their attachment at the belly.
+const pelvicBones={
+ 'angelfish':[.794,.637,.195], 'brichardi':[.764,.646,.208],
+ 'betta':[.811,.61,.122], 'discus':[.78,.785,.203],
+ 'dwarf-gourami':[.768,.61,.278], 'honey-gourami':[.796,.61,.169],
+ 'pearl-gourami':[.804,.60,.422], 'three-spot-gourami':[.797,.63,.309]
+};
 function buildRig(f,source){
  const [sx,sy,sw,sh]=f.crop,aspect=sh/sw;
  const w=math.min(420,sw),h=math.round(w*aspect),border=math.ceil(.14*w);
@@ -653,44 +661,42 @@ function buildRig(f,source){
  const small=/tetra|danio|rasbora|livebearer/i.test(f.group);
  const eel=f.id==='kuhli-loach',root=longFin ? .39:eel ? .12:.20;
  const seed=[...f.id].reduce((a,b)=>(a*31+b.charCodeAt(0))%983,0)/157;
- // Trace opaque spans to locate the caudal peduncle and the center of the flank.
- function span(u){
-  const x=math.round(u*(w-1));let top=h,base=-1;
-  for(let y=0;y<h;y++)if(texture[4*(y*w+x)+3]>160){top=math.min(top,y);base=y}
-  return base<top?[.5,.6]:[(top+base)/(2*h),(base-top)/h]
- }
- const centers=[.46,.53,.60,.67,.74].map(u=>span(u)[0]).sort((a,b)=>a-b);
- const mid=clamp(centers[2],.37,.62),tail=clamp(span(root)[0],.28,.72);
- const breadth=clamp(aspect*(tall ? .128:eel ? .18:.218),.038,.12);
+ // A continuous spine carries the trunk. Separate bones control the dorsal,
+ // anal and paired pelvic rays. All distances for rotation use image pixels.
+ // Long pelvic rays sweep backwards across several trunk sections. Bind
+ // them along the ray from the socket instead of along a vertical strip.
+ const [socket,base,trail]=pelvicBones[f.id]||[fx,belly,math.min(.12,(fx-left)*.65)];
+ const length=1-base,mesh=[];
+ const reach=math.max(.13,trail*.55),blend=math.max(.20,trail*.75,length*.75);
+ // Short rays cannot drag a faraway part of the belly simply because
+ // that point is on the same scanline. Limit the horizontal lever arm.
+ const arm=length*h;
  const operculum=math.min(.855,fx+.052);
- const mesh=[],sections=Array.from({length:cols+1},(_,i)=>span(i/cols));
  const pace=(small?1.24:bottom?.84:tall?.77:1)*(.94+.14*math.sin(seed*2));
  const high=/^(upside-down-catfish|betta|sailfin-molly|honey-gourami|pearl-gourami)$/.test(f.id);
  const grazer=(f.traits||'').includes('algae eater')||/cory|loach/.test(f.id)&&bottom;
  for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
-  const u=i/cols,v=j/rows,m=mix(tail,mid,ease((u-root)/.31));
-  const radius=(u-(root+1)*.5)/((1-root)*.5);
-  const cross=(v-m)/(tall ? .35:longFin ? .235:.34);
-  const core=math.max(0,1-radius*radius-cross*cross);
-  const [center,thickness]=sections[i];
-  const spanRatio=(v-center)/math.max(.02,.46*thickness);
-  const depth=breadth*core**.45*math.sqrt(math.max(0,1-spanRatio**2));
+  const u=i/cols,v=j/rows;
   const zone=(x,y,rx,ry)=>math.max(0,1-((u-x)/rx)**2-((v-y)/ry)**2)**2;
   const gill=zone(operculum,fy-.048,.085,.19);
-  const mouth=ease((u-.90)/.10)*ease((v-m+.07)/.16);
-  // The rays are pinned at their insertion line. Only the free
-  // portion of each projecting fin changes angle or folds.
-  const lower=math.max(0,v-belly)*ease((u-left+.025)/.06)*ease((fx+.105-u)/.09);
-  const dorsal=math.max(0,ridge+.38*math.max(0,.53-u)-v)*ease((u-.22)/.14)*ease((.78-u)/.14);
-  const rays=ease((math.abs(v-m)-.20)/.24)*ease((.84-u)/.25);
-  mesh.push({u,v,tx:u*(w-1),ty:v*(h-1),depth,gill,mouth,lower,dorsal,rays,
-    caudal:ease((root+.06-u)/(root+.06)),x:0,y:0,light:1});
+  const mouth=ease((u-.90)/.10)*ease((v-fy+.15)/.16);
+  const along=clamp((v-base)/length,0,1);
+  const across=u-socket+along*trail;
+  const pelvic=ease(along/.45)*ease(.5+(across+reach)/blend)*ease((.93-u)/.18);
+  // Flex the trailing edges progressively, with no step at the insertion.
+  const spread=ease((u-.18)/.30)*ease((.86-u)/.24);
+  const dorsal=math.max(0,ridge+.07-v)*spread;
+  const anal=math.max(0,v-(belly-.04))*spread*(1-pelvic);
+  const caudal=ease((root+.07-u)/(root+.07));
+  const dx=arm*math.tanh((u-socket)*w/arm),dy=(v-base)*h;
+  mesh.push({u,v,tx:u*(w-1),ty:v*(h-1),gill,mouth,caudal,
+    dorsal,anal,pelvic,dx,dy,along,x:0,y:0,light:1});
  }
  const i=math.floor(fin.x*cols),j=math.floor(fin.y*rows),n=j*(cols+1)+i;
  const a=fin.x*cols-i,b=fin.y*rows-j;
  const joint=[[mesh[n],(1-a)*(1-b)],[mesh[n+1],a*(1-b)],[mesh[n+cols+1],(1-a)*b],[mesh[n+cols+2],a*b]];
  return {w,h,canvas,ctx,picture,texture,border,mesh,pace,joint,fin,high,grazer,aspect,bottom,longFin,tall,small,eel,seed,root,
-  spine:new Float64Array((cols+1)*4),edges:new Float64Array((cols+1)*4)}
+  spine:new Float64Array((cols+1)*4),rays:new Float64Array((rows+1)*2)}
 }
 // Rasterize a projected surface with bilinear sampling. Adjacent triangles
 // use identical half-open coverage, so transparent fins have no internal edges.
@@ -715,12 +721,15 @@ function triangle(r,a,b,c){
   for(let x=first,k=(y*W+first)*4;x<last;x++,k+=4,u+=du,v+=dv,light+=dl){
    const iu=u|0,iv=v|0,fu=u-iu,fv=v-iv,idx=(iv*w+iu)*4,down=idx+w*4;
    const l=(1-fu)*(1-fv),m=fu*(1-fv),n=(1-fu)*fv,o=fu*fv;
-   const alpha=T[idx+3]*l+T[idx+7]*m+T[down+3]*n+T[down+7]*o;
+   // Interpolate premultiplied color so a thin ray keeps its hue
+   // when the other samples are transparent.
+   const A=T[idx+3]*l,B=T[idx+7]*m,C=T[down+3]*n,D=T[down+7]*o;
+   const alpha=A+B+C+D;
    if(alpha<1)continue;
-   out[k+3]=alpha;
+   out[k+3]=alpha;const gain=light/alpha;
    for(let channel=0;channel<3;channel++){
     const q=idx+channel,d=down+channel;
-    out[k+channel]=(T[q]*l+T[q+4]*m+T[d]*n+T[d+4]*o)*light
+    out[k+channel]=(T[q]*A+T[q+4]*B+T[d]*C+T[d+4]*D)*gain
    }
   }
  }
@@ -785,50 +794,57 @@ function pose(r,t,kick){
  const motion=bout(r,t,kick);
  return articulate(r,t,kick,motion.stroke,motion)
 }
-function articulate(r,t,kick,stroke,motion=bout(r,t,kick)){
- const {mesh,spine,edges,w,h,border,seed,small,longFin,bottom,tall,eel,root}=r;
+function deform(r,t,stroke,motion){
+ const {mesh,spine,rays,w,h,border,seed,small,longFin,bottom,tall,eel,root}=r;
  const {drive,phase,rest,bearing,effort,brake}=motion;
  const clock=t*r.pace;
  const breathPhase=t*(small?6.4:4.3)+seed+.30*math.sin(clock*1.17);
  const breath=math.sin(breathPhase),jaw=math.sin(breathPhase+.86);
  const amplitude=tall?.71:bottom&&!eel?.84:1;
- const active=.66*drive,idle=(.075+.074*effort)*(1-drive);
- const sweep=.004+.007*drive;
- const finBeat=.48+.52*effort;
- // Integrate constant-length joints from head to tail. Angle changes travel
- // backwards along the spine, with a stronger stroke behind the peduncle.
+ const active=.62*drive,idle=(.08+.065*effort)*(1-drive);
+ // Integrate projected segment lengths. All points on a cross section
+ // share the same centerline displacement. Interior holes and long fins
+ // in the source alpha cannot change the curvature of the body.
  let x=1,z=0;
  for(let i=cols;i>=0;i--){
   const u=i/cols,s=1-u,idx=i*4;
-  // Keep the skull rigid. The bend starts behind the gills and reaches
-  // maximum amplitude at the base of the tail, with a lag at the tips.
   const power=eel?(.14+.77*s):ease((.68-u)/(.68-root))*(.58+.42*s);
   const lag=s*(eel?8.7:longFin?5.8:5.15);
   const yaw=bearing+amplitude*power*(active*math.sin(phase-lag)+idle*math.sin(rest-lag*.77));
   const co=math.cos(yaw),si=math.sin(yaw);
-  // All the vertices of one fin ray share its wave phase.
-  const tipLag=5.15-2*u;
-  edges[idx]=math.sin(rest+u*6);
-  edges[idx+1]=(longFin?.053:.026)*(.48*math.cos(rest-tipLag*.77)+1.12*drive*math.cos(phase-tipLag));
-  edges[idx+2]=sweep*(drive*math.sin(phase-tipLag)+.45*math.sin(rest-tipLag));
-  edges[idx+3]=.29+.35*drive-.19*brake-.19*math.cos(.5*stroke+4*u);
-  spine[idx]=x;spine[idx+1]=z;spine[idx+2]=co;spine[idx+3]=si;
+  spine[idx]=x;spine[idx+1]=z;spine[idx+2]=si;
+  // The tail fans under load, then relaxes as the fish coasts.
+  spine[idx+3]=.052*drive+.034*brake+(longFin?.043:.023)*(.48*math.cos(rest-lag*.77)+drive*math.cos(phase-lag));
   x-=co/cols;z-=si/cols
  }
- const ax=spine[4*31],az=spine[4*31+1];
- r.picture.data.fill(0);
- for(let j=0;j<mesh.length;j++){
-  const p=mesh[j],idx=(j%(cols+1))*4;
-  const ventral=p.lower?finBeat*math.sin(stroke-1.15-2*p.lower):0;
-  const fold=edges[idx+3],edge=p.rays*p.caudal*edges[idx],fan=p.caudal*edges[idx+1];
-  const side=spine[idx+1]-az,arc=spine[idx]-ax+.775;
-  const height=(p.v-.5)*(1+fan)+.012*jaw*p.mouth+.009*edge
-    +p.lower*(.16*ventral-.12)+p.dorsal*(.25*fold-.065);
-  p.x=border+w*(arc-p.depth*spine[idx+3]-.005*breath*p.gill+.004*edge)
-    +h*(p.lower*.36*ventral-p.dorsal*.29*fold);
-  p.y=border+h*(.5+height)+w*(.126*side+p.caudal*edges[idx+2]);
-  p.light=1+.10*(spine[idx+3]-bearing)+.052*breath*p.gill+.045*edge+p.lower*.46*ventral-p.dorsal*.42*fold;
+ // Each pair trails the body with a phase delay increasing towards
+ // the tips. Rotate about the socket to preserve the length of the rays.
+ const strength=.048+.052*effort;
+ for(let j=0;j<=rows;j++){
+  const a=mesh[j*(cols+1)].along;
+  const angle=strength*math.sin(stroke-1.05-.78*a)+.026*math.sin(rest-.9*a)+.052*drive-.035*brake;
+  rays[j*2]=math.sin(angle);rays[j*2+1]=math.cos(angle)-1
  }
+ const upper=.072*math.sin(stroke*.5+.42)+.043*drive-.02*brake;
+ const lower=.078*math.sin(stroke*.5-.64)+.038*drive-.02*brake;
+ const ax=spine[4*31],az=spine[4*31+1];
+ for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
+  const p=mesh[j*(cols+1)+i],idx=4*i;
+  const side=spine[idx+1]-az,arc=spine[idx]-ax+.775;
+  const sin=rays[j*2],cos1=rays[j*2+1];
+  const px=p.pelvic*(p.dx*cos1-p.dy*sin);
+  const py=p.pelvic*(p.dx*sin+p.dy*cos1);
+  const up=p.dorsal*upper,down=p.anal*lower;
+  const fan=p.caudal*spine[idx+3];
+  p.x=border+w*(arc-.003*breath*p.gill)+px-h*(up+down);
+  p.y=border+h*(p.v+(p.v-.5)*fan+.010*jaw*p.mouth+.6*(up-down))+py+w*.126*side;
+  p.light=1+.11*(spine[idx+2]-bearing)+.045*breath*p.gill+.4*(up-down)+.28*p.pelvic*sin
+ }
+}
+function articulate(r,t,kick,stroke,motion=bout(r,t,kick)){
+ const {mesh}=r;
+ deform(r,t,stroke,motion);
+ r.picture.data.fill(0);
  for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){
   const a=j*(cols+1)+i,b=a+cols+1;
   triangle(r,mesh[a],mesh[a+1],mesh[b]);triangle(r,mesh[b],mesh[a+1],mesh[b+1])
